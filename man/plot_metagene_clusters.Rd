@@ -31,10 +31,7 @@ plot_metagene_clusters(
 )
 }
 \arguments{
-\item{plot_dir}{Where to save PDF outputs of plotting
-#' @param plot_prefix Is simply a user-given label for the annotation used for binning.
-It is not a file path. Appends to the file name (<plot_prefix>\emph{\if{html}{\out{<comparisons>}}.pdf for single comparisons, all}<plot_prefix>.pdf for all samples in one plot).
-If a named vector, the name is used for the title!}
+\item{plot_dir}{Where to save PDF outputs of plotting}
 
 \item{file_name}{Character string, appended to \code{"metagene_clusters_"} for the PDF name.}
 

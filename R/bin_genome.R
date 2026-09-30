@@ -1,15 +1,13 @@
 .binGenome_env <- new.env(parent = emptyenv())
 .binGenome_env$binGenome_path <- NULL # NULL = use the genomeBinner.jar shipped with the package
 
-#' Wrapper for binGenome module
-#'
-#' @rdname bin_genome
-#' @name bin_genome
-#'
+
+#' Set the path to the genomeBinner executable 
+#' 
 #' @param path Path to a binGenome.sh executable or a genomeBinner jar file.
 #'  Only needed to override the default, the genomeBinner.jar shipped with the package.
 #'
-#' @return Invisibly the path on successful execution.
+#' @return Invisibly returns the path on successful execution.
 #' @export
 set_binGenome_path <- function(path) {
   if (!file.exists(path)) stop("Invalid binGenome.sh path: ", path)
@@ -18,11 +16,12 @@ set_binGenome_path <- function(path) {
   invisible(path)
 }
 
-#' @rdname bin_genome
-#' @description
-#' Runs the binGenome.sh.
+#' Quantify coverage for bins across annotated features
+#' 
+#' Runs the genomeBinner watchdog module base (jar is shipped with the package) 
+#' on every bedgraph in the `input_dir` (if matching the `grep_pattern`) and prints the binMatrices to `output_dir`.
 #' Prints the log of how many regions were too small for binning in each sample.
-#' If stranded, pos and neg are merged and and named after the file given as positive strand (minus/neg for strand -1)
+#' If stranded, pos and neg are merged and and named after the file given as positive strand (minus/neg for strand -1).
 #'
 #' @param input_dir A character string of path to the folder containing bedgraph files.
 #' @param strand An integer in c(-1, 0, 1) to specify if and how the strandedness
@@ -33,12 +32,12 @@ set_binGenome_path <- function(path) {
 #' @param annotation A character string of path to annotation file in BED format.
 #' @param output_dir Output folder for binGenome.sh
 #' @param strand_pattern Identifiers for positive and negative strand to match
-#' in the names of annotation files, separated by '/'.
+#' in the names of bedgraph files, separated by '/'.
 #' First element corresponds to positive and second to negative. Default is "pos/neg".
 #' @param bins Number of bins to bin the gene body.
 #' @param grep_pattern Filter for a grep pattern in files. perl is TRUE.
 #' @param fixedBinSizeUpstream,fixedBinSizeDownstream Specifies the parameters that will be
-#' used for binning the downstream or upstream regions, respectively. Format: "binsize:binnumber".
+#' used for binning the upstream or downstream regions, respectively. Format: "binsize:binnumber".
 #' @param bedgraphNames,annotationNames A character vector of names for bedgraph and annotation files.
 #' @param cores Number of threads to use. Default: max(1, parallel::detectCores() - 2)
 #' @param normalize Logical. If `TRUE`, an additional per-gene normalized version is written.
@@ -47,8 +46,9 @@ set_binGenome_path <- function(path) {
 #' @returns Returns the `output_dir` invisibly.
 #'
 #' @details
-#' For binning, only files with .bedgraph or .bedgraph.gz extension in the `input_dir` are considered.
+#' For binning, only files with .bedgraph extension in the `input_dir` are considered.
 #' The function filters the files by "\\.bedgraph$", hence grep_pattern does not have to include the extension.
+#' If your data does not have the correct format, consider one of our conversion methods.
 #'
 #' The `strand_pattern` is used literally, so user should not escape regex metacharacters.
 #' For example, by strand_pattern = "+/-", plus is matched literally without any problem.
@@ -56,8 +56,7 @@ set_binGenome_path <- function(path) {
 #' Jar file's output is saved to the `out/` directory inside `output_dir`.
 #'
 #' Since user quotas might be restricted on clusters, the jar file might often
-#' crash due to low space. This is why it might help to set `-Djava.io.tmpdir`
-#' to a directory where there is more allowance.
+#' crash due to low space. This is why it might help to set `tmpDir` to a directory where there is more allowance.
 #'
 #' @export
 bin_genome <- function(input_dir, strand, annotation, output_dir,
@@ -99,7 +98,7 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
   if (output_dir != "." && !dir.exists(output_dir)) {
     dir.create(output_dir, recursive = TRUE)
   } else if (dir.exists(output_dir)) {
-    if (interactive()) {
+    if (interactive() && !identical(Sys.getenv("TESTTHAT"), "true")) { # ksip interactive state when testing!
       should_overwrite <- askYesNo("Output directory exists. Should its content be overwritten?",
                                    prompts = getOption("askYesNo", gettext(c("yes", "no", "Cancel"))))
       if (is.na(should_overwrite) || !should_overwrite) stop("Aborting...")
@@ -131,9 +130,7 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
   for (f in all_files) {
     if (grepl("\\.bedgraph\\.gz$", f, ignore.case = TRUE)) {
       base_name <- sub("\\.gz$", "", f, ignore.case = TRUE)
-      if (file.exists(file.path(input_dir, base_name))) {
-        files <- c(files, base_name)
-      } else {
+      if (!file.exists(file.path(input_dir, base_name))) {
         stop("Found .bedgraph.gz file '", f, "' but its uncompressed counterpart '", base_name,
              "' does not exist. Please decompress it first using decompress_bedgraph_gz() function.")
       }
@@ -143,7 +140,7 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
   }
 
   if (length(files) == 0) {
-    stop("No .bedgraph files found in ", input_dir)
+    stop("No .bedgraph files found in ", input_dir, ". Use methods from this package to convert your coverage files to .bedgraph format!")
   }
 
   # ensure chr_name/seq_name in BED and BEDGRAPH is the same
@@ -160,8 +157,20 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
       pos <- strand_words[1]
       neg <- strand_words[2]
     }
-    bedgraphPos <- paste(file.path(input_dir, grep(pos, files, value = T, fixed = T)), collapse = ",")
-    bedgraphNeg <- paste(file.path(input_dir, grep(neg, files, value = T, fixed = T)), collapse = ",")
+    is_pos <- grepl(pos, files, fixed = TRUE)
+    is_neg <- grepl(neg, files, fixed = TRUE)
+    if (any(is_pos & is_neg)) {
+      stop("Files match both sides of strand_pattern '", strand_pattern, "': ",
+           paste(files[is_pos & is_neg], collapse = ", "))
+    }
+    if (any(!is_pos & !is_neg)) {
+      warning("Ignoring files matching neither side of strand_pattern '", strand_pattern, "': ",
+              paste(files[!is_pos & !is_neg], collapse = ", "))
+    }
+    if (!any(is_pos)) stop("No files match '", pos, "', the plus-strand side of strand_pattern")
+    if (!any(is_neg)) stop("No files match '", neg, "', the minus-strand side of strand_pattern")
+    bedgraphPos <- paste(file.path(input_dir, files[is_pos]), collapse = ",")
+    bedgraphNeg <- paste(file.path(input_dir, files[is_neg]), collapse = ",")
   } else {
     bedgraph <- paste(file.path(input_dir, files), collapse = ",")
   }
@@ -220,7 +229,7 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
   #   logger(message, type = "error")
   # }
 
-  warns <- too_small_warns_by_sample(console_output$stdout, strand)
+  warns <- too_small_warns_by_sample(console_output$stdout, strand, strand_words)
   if (length(warns) != 0) {
     logger("Too small regions found:")
     for (sample in names(warns)) {
@@ -233,7 +242,7 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
 
 ### HELPERS ===============
 
-too_small_warns_by_sample <- function(console_output, strand) {
+too_small_warns_by_sample <- function(console_output, strand, strand_words) {
   sample <- NULL
   log_by_sample <- list() # list will be named with samples/files
   log_lines <- strsplit(console_output, split = "\n")[[1]]
@@ -258,70 +267,13 @@ too_small_warns_by_sample <- function(console_output, strand) {
 
   # if stranded merge neg and pos (one is actually always 0 but to be sure)
   if (strand != 0) {
-    names(too_smalls_by_sample) <- gsub("(_pos|_neg)", "", names(too_smalls_by_sample))
-    too_smalls_by_sample <- tapply(too_smalls_by_sample,
-                                   names(too_smalls_by_sample),
-                                   sum)
+    for (w in strand_words) {
+      names(too_smalls_by_sample) <- sub(w, "", names(too_smalls_by_sample), fixed = TRUE)
+    }   
+    too_smalls_by_sample <- tapply(too_smalls_by_sample, names(too_smalls_by_sample), sum)
   }
   return(too_smalls_by_sample)
 }
-
-#' Decompress bedgraph.gz files
-#'
-#' @param input_dir Path to the folder containing .bedgraph.gz files.
-#' @param output_dir Path to the folder where the decompressed .bedgraph files will be saved.
-#'                   If NULL (default), decompresses in input_dir.
-#' @param grep_pattern Optional. Filter for a grep pattern in files. perl is TRUE.
-#'
-#' @return Invisibly, a vector of decompressed file paths.
-#' @export
-decompress_bedgraph_gz <- function(input_dir, output_dir = NULL, grep_pattern = NULL) {
-  if (!dir.exists(input_dir)) {
-    stop("input_dir does not exist: ", input_dir)
-  }
-  
-  # Default: decompress in place
-  if (is.null(output_dir)) {
-    output_dir <- input_dir
-  } else if (!dir.exists(output_dir)) {
-    dir.create(output_dir, recursive = TRUE)
-  }
-  
-  all_files <- list.files(input_dir)
-  if (!is.null(grep_pattern)) {
-    all_files <- grep(grep_pattern, all_files, perl = TRUE, value = TRUE)
-  }
-  
-  # Find .bedgraph.gz files
-  gz_files <- grep("\\.bedgraph\\.gz$", all_files, value = TRUE, ignore.case = TRUE)
-  
-  if (length(gz_files) == 0) {
-    message("No .bedgraph.gz files found.")
-    return(invisible(character()))
-  }
-  
-  decompressed_paths <- character()
-  
-  for (gz_file in gz_files) {
-    uncompressed_file <- sub("\\.gz$", "", gz_file)
-    full_gz_path <- file.path(input_dir, gz_file)
-    full_uncompressed_path <- file.path(output_dir, uncompressed_file)
-    
-    if (!file.exists(full_uncompressed_path)) {
-      message("Decompressing ", gz_file, " to ", output_dir)
-      system(paste("gunzip -c", shQuote(full_gz_path), ">", shQuote(full_uncompressed_path)))
-    } else {
-      message("Skipping ", uncompressed_file, " (already exists)")
-    }
-    
-    decompressed_paths <- c(decompressed_paths, full_uncompressed_path)
-  }
-  
-  invisible(decompressed_paths)
-}
-
-
-# === HELPERS ===
 
 get_first_column <- function(file) {
   #if (endsWith(file, ".gz")) {

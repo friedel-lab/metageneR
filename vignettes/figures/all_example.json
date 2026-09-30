@@ -1,0 +1,17 @@
+{
+  "labels": ["", "20%", "40%", "60%", "80%", ""],
+  "minYA": 0,
+  "palette": ["grey30", "orange", "red3"],
+  "shapeLineType": [1, 1, 1],
+  "fixedLabelsStart": ["-3kb", "-2.5kb", "-2kb", "-1.5kb", "-1kb", "-0.5kb", "TSS"],
+  "fixedLabelsStartTotalBins": 60,
+  "fixedLabelsEnd": ["TTS", "0.5kb", "1kb", "1.5kb", "2kb", "2.5kb", "3kb", "3.5kb", "4kb"],
+  "fixedLabelsEndTotalBins": 80,
+  "title": "example",
+  "normByShapeSum": false,
+  "normByShapeMax": false,
+  "aggregateFun": ["function (x, ...) ", "UseMethod(\"mean\")"],
+  "performWilcoxTest": false,
+  "filename": "all_example",
+  "binMatrixList_names": ["DMSO", "FP 12.5 min", "FP 25 min"]
+}

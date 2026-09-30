@@ -18,6 +18,10 @@ tests/testthat/out_plot/
 
 # Files generated in vignette
 inst/extdata/example_run/*.Rds
+vignettes/metageneR.html
+
+# Test data
+data-raw/
 
 # Large genomic data (never commit)
 *.bw

@@ -29,8 +29,7 @@ library(metageneR)
 
 # Introduction
 
-A metagene plot shows the average sequencing coverage across a set of genomic features. Such plots 
-can easily be created using the `metageneR`.
+A metagene plot (or coverage plot) shows the average sequencing coverage across a set of genomic features. Such plots can easily be created using the `metageneR`.
 
 This vignette provides a step-by-step guide on using the `metageneR` package for generating annotation files, binning genomic regions, creating metagene plots and further analysing the coverage data. 
 
@@ -48,15 +47,16 @@ The package has two preparation stages and one analysis layer:
 
 **Annotation:** `make_windows()` turns a gtf/gff/bed file into a bed annotation, with optional filtering and extension by upstream and downstream regions.
 
-**Bining:** `bin_genome()` divides every feature into bins and measures the
+**Binning:** `bin_genome()` divides every feature into bins and measures the
 coverage per bin, like a histogram per feature. The result is one csv file per
 sample with features as rows and bins as columns.
 
-**Analysis.** `load_metagene_data()` reads a binning run once. Everything else
+**Analysis:** `load_metagene_data()` reads a binning run once. Everything else
 works on the loaded data:
 
 - *Visualize*: `plot_metagene_experiment()`, `plot_metagene_from_json()`,
-  `heatmap_binMatrix()` for plotting the data, `get_metagene_profiles()` gives the respective numbers behind the metagene curves.
+  `heatmap_binMatrix()` for plotting the data as curves, 
+  `get_metagene_profiles()` gives the respective numbers behind the metagene curves.
 - *Compare*: `compare_metagene()` quantifies the difference between two conditions.
 - *Curate the feature set*: `detect_outlier_features()` and `cluster_metagene()`
   return sets of feature IDs, `filtering_impact()` shows what removing features
@@ -93,9 +93,38 @@ which are all found in the binning files.
     └── .json files ...
 ```
 
-If multiple scripts for annotation, binning and plotting are used,
-it is instructive to have them at the same (root) level.
+If multiple scripts for annotation, binning and plotting are used, you should have them at the same (root) level.
 This makes it easier to rely on config files.
+
+# Quick Start
+
+```{r quickstart-prepare, eval=FALSE}
+library(metageneR)
+
+# 1. Annotation: genes with 3 kb upstream and 4 kb downstream windows
+make_windows("data/genes.gtf", upstream = 3000, downstream = 4000,
+             path_to_output = "annotations/genes_3kbup_4kbdown.bed",
+             filter = filter_gtf_by(type == "gene"))
+
+# 2. Binning: 200 bins per gene body, 60/8 bins of size 50 bp bins up- and downstream
+bin_genome(input_dir = "coverage",                 # stranded bedgraph files
+           strand = 1, strand_pattern = "pos/neg",
+           annotation = "annotations/genes_3kbup_4kbdown.bed",
+           output_dir = "binning_output/genes_3kbup_4kbdown",
+           bins = 200, fixedBinSizeUpstream = "50:60", fixedBinSizeDownstream = "50:80")
+```
+```{r quickstart-analyse, message=FALSE}
+# 3. Load once
+run_dir <- system.file("extdata", "example_run", package = "metageneR")
+cond_mapper <- data.frame(grep_name    = c("DMSO", "12.5minFP", "25minFP"),
+                          display_name = c("DMSO", "FP 12.5 min", "FP 25 min"),
+                          color        = c("grey30", "orange", "red3"))
+md <- load_metagene_data(run_dir, condition_mapper = cond_mapper)
+
+# 4. Plot: all conditions plus one pairwise plot with a p-value strip
+plot_metagene_experiment(file.path(tempdir(), "plots"), plot_prefix = "example",
+                         metagene_data = md, plot_pairs = list(c("DMSO", "FP 25 min")))
+```
 
 # Stage 1: Annotation
 
@@ -103,14 +132,15 @@ Genomic features are binned based on bed annotations.
 `make_windows()` enables the convenient generation of a bed annotation file with up/downstream region sizes while filtering for genomic features:
 
 ```{r bed-anno, eval=FALSE}
-gtf_file <- system.file("extdata", "data", "example.gtf", package = "metageneR")
+gtf_file <- system.file("extdata", "example.gtf", package = "metageneR")
+print(gtf_file)
 windows <- make_windows(gtf_file,
                         upstream = 3000, downstream = 4000,
                         filter = filter_gtf_by(type == "gene", width > 1000))
 head(windows)
 ```
 
-Upstream and downstream windows are placed in the direction of the strand. If coordinates are below 0 after adding windows, regions are dropped (with a message). Set `path_to_output` if you want to save the bed file:
+Upstream and downstream windows are placed in the direction of the strand. If coordinates are below 0 after adding windows, regions are dropped with a message. Set `path_to_output` if you want to save the bed file:
 
 ```{r, eval=FALSE}
 make_windows(gtf_file,
@@ -137,6 +167,7 @@ filter_gtf_by(type == "gene", gene_biotype %in% c("lncRNA", "protein_coding"))
 Use variables from your script in a filter:
 
 ```{r}
+gtf_file <- system.file("extdata", "example.gtf", package = "metageneR")
 my_genes <- c("ENSG00000142611", "ENSG00000228037")
 make_windows(gtf_file, filter = filter_gtf_by(gene_id %in% my_genes))
 ```
@@ -190,15 +221,16 @@ When the output is written to a file, a JSON file with all parameters is created
 `bin_genome()` reads uncompressed bedgraph files, file per strand if the data is stranded. If your data is in another format, this section is for you:
 
 If you have...
-- bam: `bt_genomecov()` (needs `bedtools`)
-- bed/gff/vcf with *overlapping* entries e.g. reads: `bt_genomecov()` with a genome file
-- bed with non-overlapping and a score column (bed with 6 columns): `bed_to_bedgraph()` 
-- BigWig: `bw_to_bedgraph()` (needs `bigWigToBedGraph`)
-- bedgraph.gz: `decompress_bedgraph_gz()` 
-- bedgraph with `track`/`browser`/`#` header lines: `strip_bedgraph_header()`
-- bedgraph with negative values for the minus strand: `abs_bedgraph()` 
 
-*From bam**
+- **bam**: `bt_genomecov()` (needs `bedtools`)
+- **bed/gff/vcf** with **overlapping** entries e.g. reads: `bt_genomecov()` with a genome file
+- **bed** with **non-overlapping** and a **score** column (bed with 6 columns): `bed_to_bedgraph()` 
+- **BigWig**: `bw_to_bedgraph()` (needs `bigWigToBedGraph`)
+- bedgraph**.gz**: `decompress_bedgraph_gz()` 
+- bedgraph with `track`/`browser`/`#` **header** lines: `strip_bedgraph_header()`
+- bedgraph with **negative** values for the minus strand: `abs_bedgraph()` 
+
+**From bam**
 
 ```{r, eval=FALSE}
 set_bedtools_path("/usr/bin/bedtools")   # only if bedtools is not in the PATH
@@ -232,6 +264,7 @@ bw_to_bedgraph(input = "signal.bw", output_file = "coverage/sample_chr1.bedgraph
 ```
 
 **Cleaning up bedgraph files.**
+You can decompress your bedgraphs, remove headers, or turn negative score values into positive values. 
 
 ```{r, eval=FALSE}
 # decompress all .bedgraph.gz in a folder
@@ -246,14 +279,14 @@ abs_bedgraph(input = "coverage/sample_neg.bedgraph",
              output_file = "coverage/sample_abs.bedgraph")
 ```
 
-## Running `bin_genome()`
+## Running `bin_genome()`{#running-bin-genome}
 
 `bin_genome()` uses the Java program `genomeBinner.jar` that ships with the
 package. To use a different jar or a bash executable that calls it, set it once
 per session with `set_binGenome_path()`.
 
 Now let's get to the example data:
-all bedgraphs in `input_dir` should be used for binning, they are stranded with "Plus" indicating files with coverage n the + strand, "Minus" for -, respectively.
+All bedgraphs in `input_dir` should be used for binning in our case, they are stranded with "Plus" indicating files with coverage n the + strand, "Minus" for -, respectively.
 We are using the annotation generated above. Each feature body is divided into 200 bins. The 3 kb
 upstream region is covered by 60 bins of size 50 and the 4 kb downstream
 region by 80 bins of size 50, following the format `"binsize:binnumber"`.
@@ -408,7 +441,7 @@ md <- load_metagene_data(run_dir, condition_mapper = cond_mapper)
 names(md)
 ```
 
-## The condition mapper
+## The condition mapper {#condition-mapper}
 
 `condition_mapper` is a data frame with one row per condition:
 
@@ -442,7 +475,7 @@ md_small <- load_metagene_data(run_dir, condition_mapper = cond_mapper,
                                ids_to_subset = c(all_ids[1:50], "not_a_feature"))
 ```
 
-## Caching
+## Caching{#caching}
 
 Reading and combining large BinMatrices takes time, so the result is cached
 as an RDS file inside `run_dir`, named after the replicate function
@@ -460,260 +493,264 @@ Set `overwrite_rds_objects = TRUE` (or delete the file) after
 
 
 
+# Stage 3: Analysis
 
+## Visualize
+All plotting functions take data loaded from `load_metagene_data()` as metagene_data or alternativerly a run_dir and load the data themselves. The examples below continue with `md`, the object loaded in the section above.
 
+### Metagene plots
 
+`plot_metagene_experiment()` is the method i go for the most when plotting. 
+It draws one plot containing all conditions and, if `plot_pairs` set, one plot for each pair of conditions. 
 
+```{r plot-all, message=FALSE}
+plot_dir <- file.path(tempdir(), "plots")
 
-
-
-
-## Plotting
-
-The `plot_metagene_experiment()` function generates metagene plots as PDFs.
-It accepts a plotting directory and binning results,
-plots coverage curves according to the sample mapping.
-Binning data should be inside `<binning_output>/out`.
-`bin_genome` creates the "out/" automatically and `plot_metagene_experiment()`
-knows to find them as `file.path(run_dir, "out")`.
-The `condition_mapper` argument (a data frame) allows to specify color and linetypes, and their assignment to samples based on file names and regex patterns.
-An example condition mapper could be:
-
-```{r, eval=FALSE}
-# Assuming list.files("path/to/bedgraph") returns:
-#> "seq_inh_rep1_pos.bedgraph"  "seq_inh_rep2_pos.bedgraph"
-#> "seq_act_rep1_pos.bedgraph"  "seq_act_rep2_pos.bedgraph"
-#> etc...
-cond_mapper <- data.frame(
-  color        = c("red", "green", "blue"),
-  grep_name    = c("_inh_", "_act_", "_ctrl_"),
-  display_name = c("Inhibitor", "Activator", "Control"),
-  stringsAsFactors = FALSE
-)
-
+plot_metagene_experiment(plot_dir, plot_prefix = "example", metagene_data = md,
+                         plot_pairs = list(c("DMSO", "FP 25 min")))
+list.files(plot_dir)
 ```
 
-Hence, `condition_mapper` also defines the replicate groups.
-In other words, all BEDgraph files matching a pattern are treated as a single replicate group.
-The function then aggregates the replicates of each group using the provided aggregation function.
-The users should pay attention to how the grep patterns are provided since the function does not know
-where to expect the respective condition. For example, in a directory containing `HIF1A_KO_rep1.coverage.csv`,
-`HIF1A_KO_rep2.coverage.csv`, `HIF1A_KD_rep1.coverage.csv`, `HIF1A_KD_rep2.coverage.csv`,
-`HIF1A_KO_KD_rep1.coverage.csv`, `HIF1A_KO_KD_rep2.coverage.csv`,
-a condition grep as `KO` would capture both `KO` and `KO_KD`. Instead, use `KO_rep` for the KO groups.
-
-An example call of the function:
-
-```{r, eval=FALSE}
-plot_metagene_experiment(
-    plot_dir = "plots",
-    run_dir = binning_result, # relates to bin_genome step
-    plot_prefix = "annotation_label", # relates to make_windows step
-    condition_mapper = cond_mapper,
-    aggregate_FUN = mean # default is also mean
-)
+```{r fig-all, echo=FALSE, out.width="100%"}
+knitr::include_graphics("figures/metagene_all_example.png")
 ```
 
-It plots all the pairwise comparisons of each sample per default.
-This behavior can be disabled by setting `plot_pairs = FALSE`.
-`plot_preifx` is a utility parameter with which the plot output
-can be named. For example, in a loop with a complex experimental setup
-(e.g. across conditions and different annotations), different plots
-can be distinguished by assigning such an annotation name to the plot,
-since the conditions are generally compared within the plots.
+All plots are printed into pdfs and come with a json file with the same name that stores every parameter, see [Re-plotting from JSON](#re-plotting-from-json).
 
-The function utilizes configuration files (.json) to determine plotting parameters.
-Annotations are linked to their BED files via the same filename.
-Binning results are stored within the binning directory itself.
+Colors, line types and legend names can be adjusted in the [Condition Mapper] (#condition-mapper)
 
-For more details and developing, see the source code of
-the internal plotting module: `inst/src/binGenome.lib.R`.
+**x-axis.** The axis has three parts: the upstream window, the feature body
+and the downstream window. The borders are labelled `region_start_label`
+(default `"TSS"`) and `region_end_label` (default `"TTS"`), the windows are
+labelled in kb, the body in percent of the feature length. Tick numbers are
+chosen automatically, `start_ticks` and `end_ticks` set them.
 
-### Auto-generating condition_mapper
+The window labels are computed from the fixed bins in the binning config. If the windows in your annotation are shorter than the fixed bins, some fixed bins lie inside the feature. Tell the plot the real window sizes with `upstream_bp` and `downstream_bp` and the TSS/TTS labels move accordingly. A typical use: `fixedBinSizeUpstream = "50:8"` (400 bp of fixed bins) with an annotation made with `upstream = 200` gives 200 bp of fixed bins before the TSS and 200 bp after it; `upstream_bp = 200` places the label correctly. In the example data the windows and fixed bins have the same size, so nothing needs to be set.
 
-If you omit `condition_mapper`, the function auto-generates it from coverage files.
-Auto-generation extracts unique condition names from `.sum.csv` file basenames and assigns default colors, linetype (solid) and display names.
+**y-axis.** Coverage is always divided by the library size (the `.sum.csv` files) and by the bin length, so conditions with different sequencing depth and bins of different size are comparable. The default label says so. Two optional normalizations act on each feature before averaging:
 
-Limitations of auto-generation:
+- `normByShapeSum = TRUE` divides every feature by its total coverage. The
+  curve then shows where along the feature the signal sits, independent of
+  how strong the feature is covered. With `aggregateFun = mean` the label
+  reads "occupancy".
+- `normByShapeMax = TRUE` divides every feature by its maximum instead.
 
-- Works only if file naming is clean (no special characters)
-- May fail if condition names contain ambiguous patterns
-- If cached RDS exists, generation reads condition names from cache
-- Structure of replication disapears since every sample is treated as its own replicate.
+`aggregateFun` sets how features are combined per bin. Default is `mean`,
+`median` is less sensitive to a few very strongly covered features (see
+[Curate](#curate) for finding them).
 
-### Feature Subsetting
-
-Plot only specific genes/regions instead of all features using `ids_to_subset`:
-
-```{r, eval=FALSE}
-# Plot only genes of interest
-genes_of_interest <- c("ENSG00000228037", "ENSG00000284616", "ENSG00000260972")
-
-plot_metagene_experiment(
-    plot_dir = "plots",
-    run_dir = binning_result,
-    plot_prefix = "whole_gene",
-    ids_to_subset = genes_of_interest,
-    condition_mapper = cond_mapper,
-    ...
-)
+```{r plot-occupancy, message=FALSE}
+plot_metagene_experiment(plot_dir, plot_prefix = "example_occupancy",
+                         metagene_data = md, normByShapeSum = TRUE)
 ```
 
+```{r fig-occupancy, echo=FALSE, out.width="100%"}
+knitr::include_graphics("figures/metagene_all_example_occupancy.png")
+```
 
-**Important:** When using `ids_to_subset` with cached RDS objects, set `overwrite_rds_objects = TRUE` or delete the cache to avoid using incorrectly cached data.
+### Pairwise plots and the p-value strip
 
-The function allows setting the `title`, and, if upstream and downstream regions were used,
-the start and end labels of the regions (`region_start_label` and `region_end_label` resp.).
+As mentioned before, `plot_pairs` can be set to "all" to plot all pairwise combinations, or to a list of vectors with two elements each to plot the named pairs. The names of these pairs should correspond to the display names in the condition mapper. 
 
-### RDS Caching
+```{r, eval=FALSE}
+plot_pairs = "all"
+plot_pairs = list(c("DMSO", "FP 12.5 min"), c("DMSO", "FP 25 min"))
+```
 
-Because the aggregation process might take long, `plot_metagene_experiment()` caches
-aggregated binmatrices as RDS files inside `run_dir`:
+```{r fig-pair, echo=FALSE, out.width="100%"}
+knitr::include_graphics("figures/metagene_example_DMSO_vs_FP_25_min.png")
+```
 
-**RDS file:** `file.path(run_dir, paste0("matrix_aggr_with_", aggr_func, ".Rds"))`
+In a plot with exactly two conditions, a stip is plotted below the curves showing the p-value level for each bin. The p-value is derived from a paired Wilcoxon rank test comparing the coverage values of the two conditions feature by feature, Bonferroni corrected for the number of bins. 
+The coloring thresholds are set with `pvThresholdsVec = c(0.05, 1e-3, 1e-5)`, `performWilcoxTest = FALSE` removes the strip. 
 
-For example, using `aggr_rep_FUN = mean` creates `matrix_aggr_with_mean.Rds`.
+### Customizing the appearance
+`plot_metagene_experiment()` forwards further arguments to the internal drawing function. The most useful ones:
 
-**Cache behavior:**
+- `ylab`, `title`: y-axis label and plot title.
+- `minYA`, `maxYA`: fixed y-axis limits, both must be given. Useful to put
+  several plots on the same scale.
+- `width`, `height`: PDF size in inches, default 14 x 7.
+- `smooth`: a function applied to every curve before drawing, e.g. `smooth`.
+- `cexAxis`, `cexLab`, `cexTitle`, `shapeLineWidth`: text and line sizes.
 
-- On first call: Creates cache (useful for multiple subsequent plots)
-- On subsequent calls: Reads from cache (much faster)
-- Set `overwrite_rds_objects = TRUE` to force cache recreation
+**The legend.** By default the legend sits at the top of the plot area, one entry per row. It is placed with the keywords of base R's `legend()`, and the inset moves it away from the border:
 
-**NOTES:**
+```{r plot-legend, message=FALSE}
+plot_metagene_experiment(plot_dir, plot_prefix = "example_legend",
+                         metagene_data = md,
+                         legendPos = "topright",           # "top", "topleft", "bottomright", ...
+                         legendInset = c(0.02, 0.05),      # fraction of the plot region: x, y
+                         cexLegend = 1.2,                  # text size
+                         legendNCol = 3)                   # entries side by side
+```
 
-- If you change `ids_to_subset`, the cache may not reflect the new subset correctly
-- If you rerun binning with different parameters, the old cache is still used
-- Different `aggr_rep_FUN` functions use different RDS files
+`legendInset` as a single number moves the legend by the same fraction in both directions, as a pair `c(x, y)` it moves it separately, which is what makes fine placement possible. `showLegend = FALSE` removes the legend, `cexLegendSymbol` scales the color boxes and `legendXIntersp`, `legendYIntersp` and `legendSpacingBetween` change the spacing between
+entries.
 
-### Advanced Plotting Parameters
-
-Further parameters can be passed to the function via `...` and are used in the underlying
-plotting library (`binGenome.lib.R`).
-To see available parameters:
+The full list of forwarded arguments with their defaults:
 
 ```{r, eval=FALSE}
 args_for_metagene_plot()
 ```
 
-This prints descriptions of the `plotGroup()` function's parameters including:
+### Re-plotting from JSON {#re-plotting-from-json}
+As mentioned before, for each plot a matching json config file is generated. `plot_metagene_from_json()` redraws plots from such a config file and let's you not only reproduce your plots but also change up parameters on the fly. It reads the aggregated data from the RDS cache in `run_dir` (see [Caching](#caching)). 
 
-- `normBy...` pars: Normalize by various properties such as bin length, shape, maximum value.
-- `minYA`, `maxY`: Set y-axis limits
-- `ylab`, `xlab`: Axis labels
-- `legendPos`: Legend position ("top", "bottom", etc.)
-- `fixedLabelsStart`, `fixedLabelsEnd`: Custom axis labels for regions
-- Many more... (see output of `args_for_metagene_plot()`)
-
-**Example with advanced parameters:**
-
-```{r, eval=FALSE}
-plot_metagene_experiment(
-    plot_dir = "plots",
-    run_dir = binning_result,
-    plot_prefix = "whole_gene",
-    condition_mapper = cond_mapper,
-    normByShapeSum = FALSE,
-    normByBinlength = TRUE,
-    ylab = "ChIP-seq Coverage",
-    legendPos = "top",
-    threads = 4
+```{r replot-json, eval=FALSE}
+plot_metagene_from_json(
+  plot_dir  = "plots_v2",
+  file_name = "example_DMSO_vs_FP_25_min_occupancy",
+  path_to_binMatrixList = file.path(run_dir, "matrix_aggr_with_mean.Rds"),
+  json_file = file.path("plots", "example_DMSO_vs_FP_25_min.json"),
+  normByShapeSum = TRUE,                 # overwrite what the JSON says
+  ids_to_subset  = my_ids                # optional subset, same as in loading
 )
 ```
 
-### Region Coordinate Labels
+### Heatmaps
 
-Control how upstream/downstream regions are labeled in plots:
+`heatmap_binMatrix()` shows every feature as one row, one page per condition, so you can see whether the average curve represents the features or is driven by a few of them. It needs the packages `ComplexHeatmap` and `circlize`.
 
-```{r, eval=FALSE}
-plot_metagene_experiment(
-    plot_dir = "plots",
-    run_dir = binning_result,
-    plot_prefix = "whole_gene",
-    region_start_label = "TSS",      # default
-    region_end_label = "TTS",        # default (Transcription Termination Site)
-    upstream_bp = 1000,              # actual upstream distance to show
-    downstream_bp = 2000,            # actual downstream distance to show
-    ...
-)
+```{r heatmap, message=FALSE}
+heatmap_binMatrix(file.path(plot_dir, "heatmap_example.pdf"), metagene_data = md)
 ```
 
-**Note:** `upstream_bp` and `downstream_bp` must be <= the fixed bin sizes used in `bin_genome()`.
-These parameters serve as utilities to denote the fixed label region at the start and end of the metagene region.
-For example, the 200 bp upstream *and* downstream of transcription start site and 100 bp upstream *and* downstream of transcription termination site requires labels extending into the gene body:
-
-```
-  -- Upstream -- |         --- Gene Body ---         | - Downstream -
-   |       |     |     |      |    | | | |     |     |     |
--200bp, -100bp, TSS, 100bp, 200bp, < %%% >, -100bp, TTS, 100bp
+```{r fig-heatmap, echo=FALSE, out.width="60%"}
+knitr::include_graphics("figures/heatmap_example_p1.png")
 ```
 
-In this case, use `fixedBinSizeUpstream="50:8"` and `fixedBinSizeDownstream="50:4"` while binning and `upstream_bp=200` and `downstream_bp=100` so that the function can infer which bins were meant to stay outside the gene body and vice versa.
+- `row_order_by`: `"mean"` (default) sorts rows by their mean coverage, `"hclust"` groups rows with similar profiles (slow above a few thousand rows), `"none"` keeps the annotation order.
+- `quantile_range`: the color scale is anchored at the 1st and 99th percentile by default, so a few extreme values do not wash out the rest. `c(0, 1)` uses the full range.
+- `colors`: at least two colors for the gradient, default is a viridis-like dark purple to yellow.
+- `id_sets`: draws the rows in bands, one per feature set, see [Curate](#curate).
 
-Alternatively, `fixedLabelsStart` and `fixedLabelsEnd` parameters can be used for explicit control (see `args_for_metagene_plot()`).
+The TSS and TTS positions are marked below the heatmap; the labels are set with `upstream_label` and `downstream_label`.
 
-## Summary & Data Structures
 
-**`make_windows()`**
+## Compare {#compare}
+With `compare_metagene()` you can quantify the difference between conditions bin by bin instead of eyeballing it. You can only compare two conditions at a time (via `conditions`), the result is a dataframe with one row per bin. 
 
-```{r, eval=FALSE}
-result <- make_windows(gtf_file, upstream = 1000, downstream = 2000)
+```{r compare-difference, message=FALSE}
+diff <- compare_metagene(metagene_data = md, conditions = c("DMSO", "FP 25 min"))
+head(diff, 3)
 ```
 
-Returns invisibly: a data.frame (also written to path_to_output if specified). Columns: seqnames, start, end, name, score, strand. Note that seqnames and strand are factors.
+The `method` argument chooses what is computed for every bin:
 
-**`bin_genome()`**
+- `"difference"` (default): curve of the second condition minus curve of the
+  first, in the units of the plot. Tells you where the plotted curves
+  diverge and in which direction.
+- `"rmsd"`: root mean square of the per-feature differences. Every feature is
+  compared with itself in the other condition, so this is the typical size
+  of the change per feature. Needs the same features in both conditions.
+- `"wasserstein"`: how much coverage has to be moved, per feature, to turn the
+  distribution of values in one condition into that of the other. Compares
+  distributions rather than paired features, so it also works when the
+  feature sets differ. The unit is the coverage unit of the plot.
+- `"wilcoxon"`: the paired Wilcoxon signed-rank test that colors the strip in
+  the pairwise plots. `value` is the median paired difference, `p` and
+  `padj` the raw and corrected p-value, `npairs` the number of feature pairs
+  that were not tied.
 
-```{r, eval=FALSE}
-bin_genome(input_dir, strand = 1, annotation = anno, output_dir = out, ...)
+```{r compare-wilcoxon, message=FALSE}
+wt <- compare_metagene(metagene_data = md, conditions = c("DMSO", "FP 25 min"),
+                       method = "wilcoxon")
+sum(wt$padj < 0.05)          # number of bins with a significant difference
+head(wt[wt$padj < 0.05, c("bin", "value", "padj", "npairs")], 3)
 ```
 
-Returns invisibly: NULL. Side effects: creates output_dir/out/ with coverage .csv files, config.json, and log.txt.
+`p_adjust` sets the correction (default `"bonferroni"` as in the plots, `"BH"` is less conservative). `normByShapeSum`, `normByShapeMax` and `aggregateFun` have the same meaning as in `plot_metagene_experiment()`, so you can compare exactly what you plotted.
 
-**`plot_metagene_experiment()`**
+Values depend on the data, the normalization and the number of replicates. Compare bins within one binning run, not numbers across different experiments.
 
-```{r, eval=FALSE}
-plot_metagene_experiment(plot_dir, run_dir, plot_prefix, ...)
+To measure what a processing step did to one condition, for example removing features, use `filtering_impact()` from the next section instead.
+
+
+## Curate the feature set {#curate}
+Here you can analyse your metagene curves and find out whether they are driven by single features (`detect_outlier_features()`), consist of multiple different trends (`cluster_metagene()`) or how filtering your feature subset will impact the curves (`filtering_impact()`). 
+
+
+### Outliers
+
+`detect_outlier_features()` offers a check to see if the curve is dominated by one or a few features. 
+The default method `"influence"` looks at every bin, splits the total coverage of the bin among the features, and records for each feature the largest share it holds in any bin. A feature that holds more than `threshold = 0.1`, that is 10 % of the signal of some bin, is flagged. For reference, an average feature holds 1/n. The report lists the ten features with the largest share and the bin where it occurs.
+
+Start in report-only mode to see the numbers before deciding on a threshold:
+
+```{r outliers}
+# report only mode
+out <- detect_outlier_features(md, threshold = NA)
+
+# remove outlier ids at subsetting
+out <- detect_outlier_features(md)
+length(out$remove)
+out$remove
+
+md_clean <- load_metagene_data(run_dir, condition_mapper = cond_mapper,
+                               ids_to_subset = out$keep)
 ```
 
-Returns invisibly: NULL. Side effects:
-- Creates PDF plots in plot_dir
-- Creates JSON metadata files alongside PDFs
-- Saves RDS cache of aggregated binmatrices in run_dir
+Two more methods look at the maximum coverage of each feature instead of its share:
 
-**binMatrix objects** (internal data structure):
-These S4 objects from the binGenome.lib package contain:
+- `method = "MAD"` flags features whose maximum lies more than `threshold = 3` median absolute deviations above the median maximum. This finds features that are extreme compared to the rest of the set, which is useful before clustering or a heatmap. Coverage maxima are usually right-skewed, so look at the report and raise the threshold if too much is flagged.
+- `method = "quantile"` flags the top features by rank, above the `threshold = 0.99` quantile of the maxima. Predictable, always removes about 1 % of the features.
 
-- `@cov`: The coverage matrix (rows = features, columns = bins)
-- `@attributes`: Metadata including aggregated coverage per bin used in metagene plots
+### Filtering impact
 
-binMatrix objects are created internally during plotting aggregation and stored in cached RDS files. You can inspect them:
+`filtering_impact()` compares one condition before and after a filtering
+step and reports how much of the curve came from the removed features.
 
-```{r, eval=FALSE}
-# Load cached aggregated binmatrices
-aggregated <- readRDS(file.path(run_dir, "matrix_aggr_with_mean.Rds"))
-names(aggregated)  # condition names
+```{r filtering-impact}
+imp <- filtering_impact(md, md_clean, condition = "DMSO")
+imp$summary[c("comparison_type", "n_removed", "percent_signal_removed",
+              "largest_percent_change", "largest_percent_change_atBin")]
+head(imp$per_bin, 3)
+```
+`summary` gives the number and percentage of removed features, the share of the total signal they carried, and the bin with the largest percent change of the curve. `per_bin` has the curve before and after, the percent change and the curve of the removed features alone, so you can plot all three.
+
+### Clusters
+
+`cluster_metagene()` clusters features based on their coverage profile. Every feature is one row with the coverage from ALL chosen conditions, scaled together such that the row sums to 1 (`normBy = "sum"`). Features with the same distribution of coverage along the feature and across conditions end up in the same cluster, whatever their coverage level. `normBy = "max"` scales each row by its maximum, `normBy = "none"` keeps the values, so strongly and weakly covered features separate. Rows are clustered hierarchically (Ward's method on Euclidean distances), `k` sets the number of clusters. Features without any coverage are dropped and listed in `$no_coverage`.
+
+```{r cluster, message=FALSE}
+cl <- cluster_metagene(md_clean, k = 2, normBy = "max")
+lengths(cl$clusters)
 ```
 
-### Performance and Threading
+`cl$clusters` is a named list of id sets, `cl$tree` the clustering tree. To try another number of clusters without clustering again:
 
-Use `threads` parameter to parallelize pairwise plotting:
-
-```{r, eval=FALSE}
-plot_metagene_experiment(
-    plot_dir = "plots",
-    run_dir = binning_result,
-    plot_prefix = "whole_gene",
-    condition_mapper = cond_mapper,
-    threads = 4,          # use 4 cores for pairwise plots
-    plot_pairs = "all",    # pairwise plotting benefits from parallelization
-    ...
-)
+```{r cluster-recut}
+k4 <- stats::cutree(cl$tree, k = 4)
+lengths(split(names(k4), k4))
 ```
 
-**Important:** Threading with `mclapply()` might NOT work in RStudio; use the terminal instead.
+`plot_metagene_clusters()` draws one panel per id set with all conditions overlaid and a shared y-axis. Panel titles are the set names and sizes, the legend is in the first panel and the x-axis in the last.
 
-## Multiple annotations and experiments
+```{r cluster-plot, message=FALSE}
+plot_metagene_clusters(plot_dir, file_name = "example", id_sets = cl$clusters,
+                       metagene_data = md_clean)
+```
+
+```{r fig-clusters, echo=FALSE, out.width="100%"}
+knitr::include_graphics("figures/metagene_clusters_example.png")
+```
+
+The same id sets split the heatmap into bands, in the order of the list. Rows are ordered once, on the first condition, and kept for the other pages, so the pages can be compared row by row.
+
+```{r cluster-heatmap, message=FALSE}
+heatmap_binMatrix(file.path(plot_dir, "heatmap_example_clusters.pdf"),
+                  metagene_data = md_clean, id_sets = cl$clusters)
+```
+
+```{r fig-cluster-heatmap, echo=FALSE, out.width="60%"}
+knitr::include_graphics("figures/heatmap_example_clusters.png")
+```
+
+Any named list of id vectors works for both functions, not only clusters. Sets from `ids_from_gtf()`, for example genes grouped by biotype or by an expression class from another experiment, can be shown the same way.
+
+
+# Multiple annotations and experiments
 A metagene task defined by the same binning parameters may consist of multiple annotations and experiments.
 Moreover, different conditions may exist in different experiments.
 One solution to these challenges would be to create a grid of jobs and execute the functions iteratively.
@@ -770,258 +807,35 @@ mclapply(seq_len(nrow(jobs)), function(i) {
 
 ```
 
-## Re-plotting with JSON Parameters
+# Troubleshooting {#troubleshooting}
 
-After initial plotting, the function saves plotting parameters as JSON files.
-These can be used to re-plot with modified parameters without re-aggregating:
+**"No BEDgraph files found"**
 
-```{r, eval=FALSE}
-# Re-plot using saved parameters from initial plot
-plot_metagene_from_json(
-    plot_dir = "plots_modified",
-    file_name = "my_comparison_v2",
-    path_to_binMatrixList = file.path(binning_result, "matrix_aggr_with_mean.Rds"),
-    json_file = "plots/metagene_whole_gene_DMSO_vs_OTS964.json",
-    ylab = "Modified Label",      # override JSON parameters
-    normByShapeSum = TRUE,        # change normalization
-    ids_to_subset = genes_of_interest
-)
-```
+- `bin_genome()` reads `.bedgraph` files only. Decompress `.bedgraph.gz`
+ with `decompress_bedgraph_gz()` and convert other formats as described in
+ [Preparing input files](#preparing-input-files).
+- Check `input_dir` and make sure `grep_pattern` does not exclude everything.
 
-This is useful for:
+**"Seqname mismatch" warning**
 
-- Creating multiple versions with different labels/normalization
-- Sharing reproducible plotting specifications
-- Iterative refinement of visualization
+Before binning, `bin_genome()` compares the chromosome names of every bedgraph file with those of the annotation and warns about names that occur in a bedgraph but not in the annotation. Usually one side has `chr1` and the other `1`. Rename on one side, or restrict the annotation to the chromosomes you need. The check is slow on large files, so its result is cached per file in the user cache directory (`~/.cache/R/metageneR` on Linux). `clear_validation_cache()` empties that cache; use it when a file was replaced but keeps its name.
 
-## Utility Functions
+**Java errors during binning (out of memory, SIGBUS, file system errors)**
 
-### Naming Output Files by Parameters
+`genomeBinner.jar` writes many temporary files while sorting and indexing the coverage. Errors of this kind almost always mean that the temporary directory is full or not writable, often because files of earlier failed runs were left behind. Set `tmpDir` to a directory with enough space, empty it, and lower `cores` if the machine runs out of memory.
 
-Use `name_output_with()` to generate standardized file names from parameters:
+**"too small regions" warnings in the log**
 
-```{r, eval=FALSE}
-file_name <- name_output_with(
-    enclosing_dir = "output/",
-    pars = list(
-        input_file = "my_annotation.gtf",
-        upstream = 1000,
-        downstream = 2000,
-        custom_param = "value"
-    ),
-    ext = ".bed"
-)
-# Result: "output/my_annotation_1000up_2000down_value.bed"
-```
+Features shorter than the number of requested body bins are skipped. Check the log to see how many, and use fewer bins or a length filter in `make_windows()` if it is a lot.
 
-### Tiny Wrapper for `bedtools` {#bedtools-wrapper}
+**Conditions are mixed up or replicates are missing**
 
-Generate genome-wide BEDgraph coverage files from BAM files using `bedtools`:
+The `grep_name` patterns of the condition mapper are regular expressions matched against the coverage file names. A pattern that is a prefix of another (`KO` and `KO_KD`) captures both. `load_metagene_data()` prints the files found for every condition, read that list once.
 
-```{r, eval=FALSE}
-# Set bedtools executable
-set_bedtools_path("/usr/bin/bedtools")
+**Plots do not reflect a change**
 
-# Generate unstranded coverage
-bt_genomecov(
-    input = "sample.bam",
-    output_file = "coverage/sample.bedgraph",
-    stranded = FALSE
-)
+`load_metagene_data()` caches the combined data as an RDS file in `run_dir`. After binning again into the same directory, or after changing the condition mapper, pass `overwrite_rds_objects = TRUE` once or delete the file, see [Caching](#caching).
 
-# Generate strand-specific coverage (creates _pos and _neg files)
-bt_genomecov(
-    input = "sample.bam",
-    output_file = "coverage/sample",  # extension stripped, _pos/_neg added
-    stranded = TRUE
-)
-```
+**Parallel plotting does nothing in RStudio**
 
-This generates normalized depth-of-coverage in BEDgraph format suitable for `bin_genome()` input.
-
-To convert existing BigWig files to BEDgraph instead, use `bw_to_bedgraph()`:
-
-```{r, eval=FALSE}
-# Set executable if not in PATH
-set_bigwigtobedgraph_path("/usr/local/bin/bigWigToBedGraph")
-
-# Convert whole file
-bw_to_bedgraph(
-    input = "signal.bw",
-    output_file = "coverage/sample.bedgraph"
-)
-
-# Restrict to a region
-bw_to_bedgraph(
-    input = "signal.bw",
-    output_file = "coverage/sample_chr1.bedgraph",
-    chrom = "chr1", start = 0, end = 5000000
-)
-```
-
-#### Preprocessing utilities
-
-Two helpers clean up BEDgraph files before passing them to `bin_genome()`.
-
-`strip_bedgraph_header()` skips leading `track`, `browser`, or `#` comment lines
-that some tools prepend, and informs you about what was removed.
-
-`abs_bedgraph()` converts negative score values to their absolute values,
-reporting how many values were changed. Useful for minus-strand
-BEDgraph files where coverage is stored as negative numbers.
-
-```{r, eval=FALSE}
-# Remove track/browser/# header lines
-strip_bedgraph_header(
-    input = "coverage/sample_with_header.bedgraph",
-    output_file = "coverage/sample_clean.bedgraph"
-)
-
-# Convert negative scores to positive
-abs_bedgraph(
-    input = "coverage/sample_neg.bedgraph",
-    output_file = "coverage/sample_abs.bedgraph"
-)
-```
-
-# Common Issues and Solutions {#common-issues}
-
-**Problem: "No BEDgraph files found"**
-
-- Check file extensions (.bedgraph or .bedgraph.gz required)
-- Verify `input_dir` path is correct
-- Ensure `grep_pattern` doesn't filter out all files
-
-**Problem: "Seqname mismatch" warning**
-
-- Chromosomes in BEDgraph and BED annotation don't match
-- Solutions:
-  - Rename chromosomes to match (e.g., "chr1" vs "1")
-  - Use only BEDgraph files that match annotation chromosomes
-  - Filter annotation to include only relevant chromosomes
-
-**Problem: Java out-of-memory errors**
-
-- A common issue and its cause is explained in **Known Issues** -> **genomeBinner.jar**.
-- Set `tmpDir` to a different directory with more space
-- Clear accumulated temp files
-- Reduce `cores` to decrease memory usage
-
-# Comparison Metrics for binMatrix
-
-`binMatrix` objects are the essential elements of plotting.
-Various workflow parameters such as annotations, appended windows, bin numbers and sizes, aggregation functions, subset specification, and normalizations can produce different plotting data.
-To better investigate the differences, some basic comparison metrics were conceived:
-
-```{r, eval=FALSE}
-# Compare feature sets between two binning runs
-comparison <- compare_features(binmatrix_v1, binmatrix_v2)
-print(comparison)
-# c(numCommonFeats = 1500, numOnlyInBefore = 20, numOnlyInAfter = 15)
-
-# Calculate pairwise squared distances between bins for common features
-dists <- sqdist_commonFeatures(condition1_binmatrix, condition2_binmatrix)
-print(mean(dists))  # average squared distance
-
-# Bin-wise distance in metagene profiles
-bin_dists <- sq_y_dist_bins(condition1_binmatrix, condition2_binmatrix)
-print(bin_dists)  # per-bin differences
-
-# Wasserstein distance: optimal transport between distributions
-wasserstein_dists <- wassersteinOverBins(condition1_binmatrix, condition2_binmatrix)
-print(wasserstein_dists)  # per-bin Wasserstein distances
-```
-
-Refer to the respective function documentation for details.
-
-## Heatmap Visualisation {#heatmap-visualisation}
-
-`heatmap_binMatrix()` takes an RDS file produced by `plot_metagene_experiment()`
-and saves a PDF with each page as a heatmap for one condition.
-
-**Properties:**
-
-- Heatmap body is rasterized (`use_raster = TRUE`, `raster_quality = 10`) — stays lightweight even for 28 K genes × 600 bins.
-- TSS / TTS boundary positions are parsed automatically from the `@binLength` slot and annotated above and below the heatmap with `anno_mark`.
-- Row ordering is controlled by `row_order_by`: `"mean"` (fast, descending by row mean), `"hclust"` (hierarchical clustering via `fastcluster` + `parallelDist`), or `"none"`.
-- Color scale is clipped to a quantile range (default 1st–99th percentile) to prevent high-coverage outliers from washing out the palette. Color scale is shared across all conditions so intensities are directly comparable.
-
-Usage example:
-
-**Adjusting row ordering and colour scale:**
-
-```{r heatmap-options, eval=FALSE}
-heatmap_binMatrix(
-  rds_path       = "binning_output/my_annotation/matrix_aggr_with_mean.Rds",
-  output_pdf     = "plots/heatmaps.pdf",
-  row_order_by   = "hclust",   # hierarchical clustering (slow for >5k rows)
-  cluster_cores  = 4L,         # parallelise distance matrix computation
-  quantile_range = c(0.05, 0.95),
-  pdf_width      = 7,
-  pdf_height     = 12
-)
-```
-
-
-> **Note:** `ComplexHeatmap` and `circlize` are Bioconductor / CRAN packages and
-> must be installed before use:
-> ```r
-> BiocManager::install("ComplexHeatmap")
-> install.packages(c("circlize", "fastcluster", "parallelDist"))
-> ```
-
-# Specific Behaviours
-
-## Caching Validation in bin_genome
-
-`bin_genome()` always validates the input files before processing by
-checking if the scaffold names (the first column) of the annotation and BEDgraph files
-are consistent. It gives a warning if there is any seqname in a BEDgraph that is NOT
-in the annotation and reports them.
-It caches the files that were validated to avoid subsequent validations since it might
-take long with those large files.
-
-For troubleshooting, use `clear_validation_cache()` to reset the cache.
-This removes all cached validation results so the next `bin_genome()` call re-validates from scratch.
-The cache is in the user's R package cache dir such as `~/.cache/R/metageneR`,
-where you could also delete by hand the cache files.
-
-
-# For Developing
-
-## Prerequisites
-
-This package makes use of three important conventions:
-
-1. roxygen for function documentation
-2. data.table for efficient data handling
-3. tidyverse-like syntax (whereever possible)
-
-It is a good idea for contributors or future developers to be familiar with those packages.
-[R Packages](https://r-pkgs.org/) gives a thorough introduction to package development
-within R ecosystem, introducing **devtools** and **usethis** packages.
-
-Some further practices that were considered for ease of use are:
-
-1. thread-safe config and log writers for reproducibility
-2. caching for fast re-execution (see `plotting.R`, and `validate_seqnames` in `bin_genome.R`)
-3. compatibility with internals (**genomeBinner.jar** and **binGenome.lib.R**)
-
-## Known Issues
-
-### genomeBinner.jar
-
-*genomeBinner.jar* writes many temporary files to sort and index the read data.
-A frequently encountered problem while running the program on big input files
-was that it would throw some complicated JVM errors mostly related to file system (such as SIGBUS),
-multithreading or space errors.
-If the process owner has restricted access (such as a student), this is most often due to
-the tmp directory being cluttered with junk files remaining from previous (unsuccessful) runs.
-If these fill the amount allocated to the user, the program might exceed the allowed amount of
-space and might throw those errors.
-
-### validate_seqnames
-
-This might serve as an early-warning if the BEDgraph files have names incompatible
-with the annotation but it currently takes long time (and does probably unnecessary work
-checking each and every file).
+`threads` uses `parallel::mclapply()`, which does not fork inside RStudio. Pairwise plots then run one after the other. Run the script from a terminal to use several cores.

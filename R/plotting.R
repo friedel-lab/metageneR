@@ -119,7 +119,7 @@ args_for_metagene_plot <- function() {
 #' with same run_dir, annotation and aggregate function.
 #'
 #' @param plot_dir Where to save PDF outputs of plotting
-#' #' @param plot_prefix Is simply a user-given label for the annotation used for binning.
+#' @param plot_prefix Is simply a user-given label for the annotation used for binning.
 #' It is not a file path. Appends to the file name (<plot_prefix>_<comparisons>.pdf for single comparisons, all_<plot_prefix>.pdf for all samples in one plot).
 #' If a named vector, the name is used for the title!
 #' @param run_dir The run folder where binning took place.
@@ -341,7 +341,7 @@ plot_metagene_experiment <- function(plot_dir, plot_prefix, run_dir = NULL, titl
 #'
 #' @param plot_dir Where to save PDF of the plot
 #' @param file_name File identifier. "metagene_" gets added as prefix.
-#' @param path_to_binMatrix Path to the RDS object of aggregated binMatrices
+#' @param path_to_binMatrixList Path to the RDS object of aggregated binMatrices
 #' that has been created by `plot_metagene_experiment()`.
 #' @param json_file JSON file with a list of parameters to use in plotting
 #' @param ... Parameters to set/overwrite those in the JSON. Same as `plot_metagene_experiment()`.

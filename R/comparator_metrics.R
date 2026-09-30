@@ -262,94 +262,6 @@ heatmap_binMatrix <- function(output_pdf, run_dir = NULL, metagene_data = NULL,
   invisible(output_pdf)
 }
 
-#' Compare binmatrix objects
-#'
-#' @rdname comparator_metrics
-#'
-#' @param binMatrix_before,binMatrix_after An object of class binMatrix
-#'
-#' @returns A 3-element named integer vector corresponding to the numbers of common
-#' features (intersection), of features found only in first and second matrices,
-#' respectively, with names `c("commonFeats", "onlyInBefore", "onlyInAfter")`.
-#' If returnFeatures = TRUE, a list is returned with the features themselves instead
-#' of the numbers.
-#'
-#' @keywords internal
-compare_features <- function(binMatrix_before, binMatrix_after, returnFeatures = F) {
-  cov1 <- binMatrix_before@cov
-  cov2 <- binMatrix_after@cov
-
-  if (ncol(cov1) != ncol(cov2)) stop("Number of bins are not equal.")
-
-  feat_names1 <- rownames(cov1)
-  feat_names2 <- rownames(cov2)
-
-  common_names <- intersect(feat_names1, feat_names2)
-
-  firstOnly <- setdiff(feat_names1, common_names)
-  secondOnly <- setdiff(feat_names2, common_names)
-
-  if (returnFeatures) return(list(commonFeats = common_names,
-                               onlyInBefore = firstOnly,
-                               onlyInAfter = secondOnly))
-  else return(c(commonFeats = length(common_names),
-           onlyInBefore = length(firstOnly),
-           onlyInAfter = length(secondOnly)))
-}
-
-
-#' Compare binmatrix objects
-#'
-#' @rdname comparator_metrics
-#'
-#' @param binMatrix_before An object of class binMatrix
-#' @param binMatrix_after An object of class binMatrix
-#' @param with_direction A logical: Should the direction of the differences
-#' also be considered? If TRUE the signs are assigned from the absolute differences:
-#' `y_binMatrix_before - y_binMatrix_after`.
-#'
-#' @returns **sq_y_dist_bins** | A numeric vector of bin-wise differences in the y values
-#' of the binmatrices as in their metagene plots.
-#'
-#' @keywords internal
-#'
-sq_y_dist_bins <- function(binMatrix_before, binMatrix_after, with_direction = FALSE) {
-  if (ncol(binMatrix_before@cov) != ncol(binMatrix_after@cov)) stop("Number of bins are not equal.")
-
-  y1 <- getSummedShape(binMatrix_before)@attributes$meta
-  y2 <- getSummedShape(binMatrix_after)@attributes$meta
-
-  sign_factor <- 1
-  difference <- y2-y1
-  if (with_direction) sign_factor <- sign(difference)
-  return(sign_factor * difference^2)
-}
-
-#' @rdname comparator_metrics
-#'
-#' @returns **mean_sqdist_commonFeatures** | A numeric vector of length 1.
-#' Mean of the squared distances between the two binmatrices.
-#' @keywords internal
-mean_sqdist_commonFeatures <- function(binMatrix_before, binMatrix_after) {
-  return(mean(sqdist_commonFeatures(binMatrix_before, binMatrix_after)))
-}
-
-#' @rdname comparator_metrics
-#'
-#' @returns **wassersteinOverBins** | A numeric vector of same length as bin number.
-#' @keywords internal
-wassersteinOverBins <- function(binMatrix_before, binMatrix_after) {
-  cov1 <- binMatrix_before@cov
-  cov2 <- binMatrix_after@cov
-
-  if (ncol(cov1) != ncol(cov2)) stop("Number of bins are not equal.")
-
-  dist <- sapply(1:ncol(cov1), function(col_ind) {
-    wasserstein(cov1[, col_ind], cov2[, col_ind])
-  })
-  names(dist) <- colnames(cov1)
-  return(dist)
-}
 
 #' compare metagene rpofiles of two conditions
 #' 
@@ -663,12 +575,12 @@ detect_outlier_features <- function(binMat, method = c("influence", "MAD", "quan
     
     if(method == "influence") {
       header <- paste0(header, sprintf(" (average share 1/n = %.2g)", 1 / nrow(mat)))
-    
-      top10 <- order(values, decreasing = TRUE)[seq_len(min(10, nrow(mat)))] # top ten or less if matrix only has a few rows
-      lines <- if(method == "influence") sprintf("  - %s (share: %.1f%% at bin %s)", names(values)[top10], 100 * values[top10], peak_bin[top10]) 
-        else sprintf("  - %s (max coverage: %.4g)", names(values)[top10], values[top10])
-      message(paste(c(header, lines), collapse = "\n"))
     }
+    
+    top10 <- order(values, decreasing = TRUE)[seq_len(min(10, nrow(mat)))] # top ten or less if matrix only has a few rows
+    lines <- if(method == "influence") sprintf("  - %s (share: %.1f%% at bin %s)", names(values)[top10], 100 * values[top10], peak_bin[top10]) 
+      else sprintf("  - %s (max coverage: %.4g)", names(values)[top10], values[top10])
+    message(paste(c(header, lines), collapse = "\n"))
   }
   kept <- setdiff(all_ids, removed)
   if(length(kept) == 0) stop("All features are flagged as outliers!")

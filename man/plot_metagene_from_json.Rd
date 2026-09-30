@@ -18,12 +18,12 @@ plot_metagene_from_json(
 
 \item{file_name}{File identifier. "metagene_" gets added as prefix.}
 
+\item{path_to_binMatrixList}{Path to the RDS object of aggregated binMatrices
+that has been created by \code{plot_metagene_experiment()}.}
+
 \item{json_file}{JSON file with a list of parameters to use in plotting}
 
 \item{...}{Parameters to set/overwrite those in the JSON. Same as \code{plot_metagene_experiment()}.}
-
-\item{path_to_binMatrix}{Path to the RDS object of aggregated binMatrices
-that has been created by \code{plot_metagene_experiment()}.}
 }
 \description{
 This function enables re-plotting of a metagene plot

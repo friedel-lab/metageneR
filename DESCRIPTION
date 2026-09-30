@@ -1,12 +1,12 @@
 Package: metageneR
-Title: Utility Tools to Create and Manipulate Genomic Regions
-Version: 0.0.0.9000
+Title: Flexible, reproducible, and statistically powered metagene profiling in R
+Version: 0.9.1
 Authors@R: c(
     person("Katharina", "Reinisch", email = "reinisch@bio.ifi.lmu.de", role = c("aut", "cre")),
     person("Tolga", "Tabanli", email = "tolgatabanli@gmail.com", role = c("aut")),
     person("Michael", "Kluge", email = "kluge@bio.ifi.lmu.de", role = c("aut")),
     person(c("Caroline", "C."), "Friedel", email = "friedel@bio.ifi.lmu.de", role = c("aut")))
-Description: Create annotations from GTF or BED files, convert coverage results into binned regions in the annotations and plot results in metagene plots.
+Description: Create annotations from GTF or BED files, convert coverage results into binned regions in the annotations, plot results in metagene plots and analyse them further.
 License: GPL (>= 3)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

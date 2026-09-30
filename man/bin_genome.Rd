@@ -2,11 +2,8 @@
 % Please edit documentation in R/bin_genome.R
 \name{bin_genome}
 \alias{bin_genome}
-\alias{set_binGenome_path}
-\title{Wrapper for binGenome module}
+\title{Quantify coverage for bins across annotated features}
 \usage{
-set_binGenome_path(path)
-
 bin_genome(
   input_dir,
   strand,
@@ -25,8 +22,6 @@ bin_genome(
 )
 }
 \arguments{
-\item{path}{Path to the binGenome.sh executable.}
-
 \item{input_dir}{A character string of path to the folder containing bedgraph files.}
 
 \item{strand}{An integer in c(-1, 0, 1) to specify if and how the strandedness
@@ -40,7 +35,7 @@ the \code{strand_pattern}.}
 \item{output_dir}{Output folder for binGenome.sh}
 
 \item{strand_pattern}{Identifiers for positive and negative strand to match
-in the names of annotation files, separated by '/'.
+in the names of bedgraph files, separated by '/'.
 First element corresponds to positive and second to negative. Default is "pos/neg".}
 
 \item{bins}{Number of bins to bin the gene body.}
@@ -48,7 +43,7 @@ First element corresponds to positive and second to negative. Default is "pos/ne
 \item{grep_pattern}{Filter for a grep pattern in files. perl is TRUE.}
 
 \item{fixedBinSizeUpstream, fixedBinSizeDownstream}{Specifies the parameters that will be
-used for binning the downstream or upstream regions, respectively. Format: "binsize:binnumber".}
+used for binning the upstream or downstream regions, respectively. Format: "binsize:binnumber".}
 
 \item{bedgraphNames, annotationNames}{A character vector of names for bedgraph and annotation files.}
 
@@ -56,22 +51,21 @@ used for binning the downstream or upstream regions, respectively. Format: "bins
 
 \item{normalize}{Logical. If \code{TRUE}, an additional per-gene normalized version is written.}
 
-\item{tmpDir}{Path to a tmp directory. Passed on to --tmpDir parameter of \code{genomeBinner.jar}
-as well as set in \code{-Djava.io.tmpdir} if the provided executable is a jar file.}
+\item{tmpDir}{Path to a tmp directory. If NULL (default), java temp dir is used. Set a tempDir if the default is too small or not writable}
 }
 \value{
-Invisibly the path on successful execution.
-
 Returns the \code{output_dir} invisibly.
 }
 \description{
-Runs the binGenome.sh.
+Runs the genomeBinner watchdog module base (jar is shipped with the package)
+on every bedgraph in the \code{input_dir} (if matching the \code{grep_pattern}) and prints the binMatrices to \code{output_dir}.
 Prints the log of how many regions were too small for binning in each sample.
-If stranded, pos and neg are merged and stripped from the name.
+If stranded, pos and neg are merged and and named after the file given as positive strand (minus/neg for strand -1).
 }
 \details{
-For binning, only files with .bedgraph or .bedgraph.gz extension in the \code{input_dir} are considered.
+For binning, only files with .bedgraph extension in the \code{input_dir} are considered.
 The function filters the files by "\\.bedgraph$", hence grep_pattern does not have to include the extension.
+If your data does not have the correct format, consider one of our conversion methods.
 
 The \code{strand_pattern} is used literally, so user should not escape regex metacharacters.
 For example, by strand_pattern = "+/-", plus is matched literally without any problem.
@@ -79,6 +73,5 @@ For example, by strand_pattern = "+/-", plus is matched literally without any pr
 Jar file's output is saved to the \verb{out/} directory inside \code{output_dir}.
 
 Since user quotas might be restricted on clusters, the jar file might often
-crash due to low space. This is why it might help to set \code{-Djava.io.tmpdir}
-to a directory where there is more allowance.
+crash due to low space. This is why it might help to set \code{tmpDir} to a directory where there is more allowance.
 }
