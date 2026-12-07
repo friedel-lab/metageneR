@@ -22,7 +22,6 @@ knitr::opts_chunk$set(
 ```
 
 
-
 ```{r setup}
 library(metageneR)
 ```
@@ -48,7 +47,7 @@ The package has two preparation stages and one analysis layer:
 **Annotation:** `make_windows()` turns a gtf/gff/bed file into a bed annotation, with optional filtering and extension by upstream and downstream regions.
 
 **Binning:** `bin_genome()` divides every feature into bins and measures the
-coverage per bin, like a histogram per feature. The result is one csv file per
+coverage per bin, like a histogram per feature. The result is one tsv file per
 sample with features as rows and bins as columns.
 
 **Analysis:** `load_metagene_data()` reads a binning run once. Everything else
@@ -122,7 +121,7 @@ cond_mapper <- data.frame(grep_name    = c("DMSO", "12.5minFP", "25minFP"),
 md <- load_metagene_data(run_dir, condition_mapper = cond_mapper)
 
 # 4. Plot: all conditions plus one pairwise plot with a p-value strip
-plot_metagene_experiment(file.path(tempdir(), "plots"), plot_prefix = "example",
+plot_metagene_experiment(file.path(tempdir(), "plots"), file_tag = "example",
                          metagene_data = md, plot_pairs = list(c("DMSO", "FP 25 min")))
 ```
 
@@ -218,17 +217,18 @@ When the output is written to a file, a JSON file with all parameters is created
 
 ## Preparing input files
 
-`bin_genome()` reads uncompressed bedgraph files, file per strand if the data is stranded. If your data is in another format, this section is for you:
+`bin_genome()` reads uncompressed bedgraph files or bigwig files, one file per strand if the data is stranded. If your data is in another format, this section is for you:
 
 If you have...
 
 - **bam**: `bt_genomecov()` (needs `bedtools`)
 - **bed/gff/vcf** with **overlapping** entries e.g. reads: `bt_genomecov()` with a genome file
 - **bed** with **non-overlapping** and a **score** column (bed with 6 columns): `bed_to_bedgraph()` 
-- **BigWig**: `bw_to_bedgraph()` (needs `bigWigToBedGraph`)
 - bedgraph**.gz**: `decompress_bedgraph_gz()` 
 - bedgraph with `track`/`browser`/`#` **header** lines: `strip_bedgraph_header()`
 - bedgraph with **negative** values for the minus strand: `abs_bedgraph()` 
+- **BigWig** that you want to convert to bedgraph first: `bw_to_bedgraph()` (needs `bigWigToBedGraph`)
+
 
 **From bam**
 
@@ -314,11 +314,11 @@ Useful further arguments:
   `"^(?!.*Ctrl).*$"` for all files without "Ctrl" in the name.
 - `tmpDir` sets the directory for temporary files of the Java program. By
   default the Java temp directory is used; set `tmpDir` if that is small or
-  not writable. For errors, see [Troubleshooting](#common-issues).
+  not writable. For errors, see [Troubleshooting](#troubleshooting).
 
 The output directory then contains `out/` with two files per sample:
-`<sample>_<annotation>.<bins>.coverage.csv` (features x bins) and
-`<sample>.sum.csv` (total coverage of the sample, used for library size
+`<sample>_<annotation>.<bins>.coverage.tsv` (features x bins) and
+`<sample>.sum.tsv` (total coverage of the sample, used for library size
 normalization).
 
 ## Strandedness options
@@ -380,8 +380,8 @@ Check the log to make sure this did not remove too many features.
 ## Per-feature normalized output
 
 Set `normalize = TRUE` to additionally write a per-feature normalized version of
-the binned data (`.norm.coverage.csv` files in `out/`). The analysis functions
-ignore these files by default (`cov_files_to_ignore = ".norm.coverage.csv"`)
+the binned data (`.norm.coverage.tsv` files in `out/`). The analysis functions
+ignore these files by default (`cov_files_to_ignore = ".norm.coverage.tsv"`)
 and offer their own normalization options instead.
 
 
@@ -461,7 +461,7 @@ and `KO_KD`. Use `KO_rep` for the KO group instead. The files found for each
 condition are printed during loading.
 
 If you omit `condition_mapper`, one condition per sample is created from the
-`.sum.csv` file names, with default colors. 
+`.sum.tsv` file names, with default colors. 
 
 ## Subsetting features
 
@@ -479,7 +479,7 @@ md_small <- load_metagene_data(run_dir, condition_mapper = cond_mapper,
 
 Reading and combining large BinMatrices takes time, so the result is cached
 as an RDS file inside `run_dir`, named after the replicate function
-(`matrix_aggr_with_mean.Rds` for `aggr_rep_FUN = mean`). Later calls read the
+(`matrix_aggr_with_mean.Rds` for `aggr_rep_FUN = mean`, with a `_nolibnorm` suffix when loaded with `normByLibSize = FALSE`). Later calls read the
 cache. If `run_dir` is not writable, as for the installed example data on some
 systems, caching is skipped with a message.
 
@@ -506,11 +506,11 @@ It draws one plot containing all conditions and, if `plot_pairs` set, one plot f
 ```{r plot-all, message=FALSE}
 plot_dir <- file.path(tempdir(), "plots")
 
-plot_metagene_experiment(plot_dir, plot_prefix = "example", metagene_data = md,
+plot_metagene_experiment(plot_dir, file_tag = "example", metagene_data = md,
                          plot_pairs = list(c("DMSO", "FP 25 min")))
 list.files(plot_dir)
 ```
-
+Here is metagene_all_example.pdf:
 ```{r fig-all, echo=FALSE, out.width="100%"}
 knitr::include_graphics("figures/metagene_all_example.png")
 ```
@@ -527,7 +527,12 @@ chosen automatically, `start_ticks` and `end_ticks` set them.
 
 The window labels are computed from the fixed bins in the binning config. If the windows in your annotation are shorter than the fixed bins, some fixed bins lie inside the feature. Tell the plot the real window sizes with `upstream_bp` and `downstream_bp` and the TSS/TTS labels move accordingly. A typical use: `fixedBinSizeUpstream = "50:8"` (400 bp of fixed bins) with an annotation made with `upstream = 200` gives 200 bp of fixed bins before the TSS and 200 bp after it; `upstream_bp = 200` places the label correctly. In the example data the windows and fixed bins have the same size, so nothing needs to be set.
 
-**y-axis.** Coverage is always divided by the library size (the `.sum.csv` files) and by the bin length, so conditions with different sequencing depth and bins of different size are comparable. The default label says so. Two optional normalizations act on each feature before averaging:
+**y-axis.** Coverage is divided by the library size (from the `.sum.tsv` files) and by the bin length, so conditions with different sequencing depth and bins of different size are comparable. The default label says so.
+More specifically, y-values are coverage per bp and scaled as if each sample had 10^9 covered bases in total to make it more readable (they are not RPM!!). 
+
+If your bedgraphs are already scaled (e.g. via spike-in factors), set `normByLibSize = FALSE` (in `load_metagene_data()` or any plotting function called with `run_dir`)
+
+Two optional normalizations act on each feature before averaging:
 
 - `normByShapeSum = TRUE` divides every feature by its total coverage. The
   curve then shows where along the feature the signal sits, independent of
@@ -540,7 +545,7 @@ The window labels are computed from the fixed bins in the binning config. If the
 [Curate](#curate) for finding them).
 
 ```{r plot-occupancy, message=FALSE}
-plot_metagene_experiment(plot_dir, plot_prefix = "example_occupancy",
+plot_metagene_experiment(plot_dir, file_tag = "example_occupancy",
                          metagene_data = md, normByShapeSum = TRUE)
 ```
 
@@ -561,7 +566,7 @@ plot_pairs = list(c("DMSO", "FP 12.5 min"), c("DMSO", "FP 25 min"))
 knitr::include_graphics("figures/metagene_example_DMSO_vs_FP_25_min.png")
 ```
 
-In a plot with exactly two conditions, a stip is plotted below the curves showing the p-value level for each bin. The p-value is derived from a paired Wilcoxon rank test comparing the coverage values of the two conditions feature by feature, Bonferroni corrected for the number of bins. 
+In a plot with exactly two conditions, a strip is plotted below the curves showing the p-value level for each bin. The p-value is derived from a paired Wilcoxon rank test comparing the coverage values of the two conditions feature by feature, Bonferroni corrected for the number of bins. 
 The coloring thresholds are set with `pvThresholdsVec = c(0.05, 1e-3, 1e-5)`, `performWilcoxTest = FALSE` removes the strip. 
 
 ### Customizing the appearance
@@ -577,7 +582,7 @@ The coloring thresholds are set with `pvThresholdsVec = c(0.05, 1e-3, 1e-5)`, `p
 **The legend.** By default the legend sits at the top of the plot area, one entry per row. It is placed with the keywords of base R's `legend()`, and the inset moves it away from the border:
 
 ```{r plot-legend, message=FALSE}
-plot_metagene_experiment(plot_dir, plot_prefix = "example_legend",
+plot_metagene_experiment(plot_dir, file_tag = "example_legend",
                          metagene_data = md,
                          legendPos = "topright",           # "top", "topleft", "bottomright", ...
                          legendInset = c(0.02, 0.05),      # fraction of the plot region: x, y
@@ -600,7 +605,7 @@ As mentioned before, for each plot a matching json config file is generated. `pl
 ```{r replot-json, eval=FALSE}
 plot_metagene_from_json(
   plot_dir  = "plots_v2",
-  file_name = "example_DMSO_vs_FP_25_min_occupancy",
+  file_tag = "example_DMSO_vs_FP_25_min_occupancy",
   path_to_binMatrixList = file.path(run_dir, "matrix_aggr_with_mean.Rds"),
   json_file = file.path("plots", "example_DMSO_vs_FP_25_min.json"),
   normByShapeSum = TRUE,                 # overwrite what the JSON says
@@ -728,7 +733,7 @@ lengths(split(names(k4), k4))
 `plot_metagene_clusters()` draws one panel per id set with all conditions overlaid and a shared y-axis. Panel titles are the set names and sizes, the legend is in the first panel and the x-axis in the last.
 
 ```{r cluster-plot, message=FALSE}
-plot_metagene_clusters(plot_dir, file_name = "example", id_sets = cl$clusters,
+plot_metagene_clusters(plot_dir, file_tag = "example", id_sets = cl$clusters,
                        metagene_data = md_clean)
 ```
 
@@ -798,7 +803,7 @@ mclapply(seq_len(nrow(jobs)), function(i) {
     plot_metagene_experiment(
       plot_dir = file.path(plot_dir, experiment),
       run_dir = file.path(run_dir, experiment, anno),
-      plot_prefix = anno,
+      file_tag = anno,
       title = title,
       condition_mapper = samples[[experiment]],
       threads = remaining_cores,
@@ -809,9 +814,9 @@ mclapply(seq_len(nrow(jobs)), function(i) {
 
 # Troubleshooting {#troubleshooting}
 
-**"No BEDgraph files found"**
+**"No bedgraph files (.bedgraph, .bg) found"**
 
-- `bin_genome()` reads `.bedgraph` files only. Decompress `.bedgraph.gz`
+- `bin_genome()` reads `.bedgraph` and `.bigwig` files. Decompress `.bedgraph.gz`
  with `decompress_bedgraph_gz()` and convert other formats as described in
  [Preparing input files](#preparing-input-files).
 - Check `input_dir` and make sure `grep_pattern` does not exclude everything.

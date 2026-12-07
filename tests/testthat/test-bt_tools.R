@@ -84,8 +84,19 @@ test_that("abs_bedgraph works", {
   tmp <- make_tmp("abs")
   input <- file.path(tmp, "in.bedgraph")
   
-  # negative values converted, only the score column changes
+  # run fails on wrong/empty input
+  expect_error(abs_bedgraph(input), "does not exist")
+  writeLines("chr1\t0\t10\tx", input)
+  expect_error(abs_bedgraph(input), "not a bedgraph")
+  writeLines("chr1\t0\t10\t3\tanotherCol", input)
+  expect_error(abs_bedgraph(input), "not a bedgraph")
+  
+  # mixed values generate error
   writeLines(c("chr1\t0\t10\t-3", "chr1\t10\t20\t5", "chr2\t0\t10\t-1"), input)
+  expect_error(abs_bedgraph(input), "has positive and negative")
+  
+  # score column is changed, everything else is untouched
+  writeLines(c("chr1\t0\t10\t-3", "chr1\t10\t20\t-5", "chr2\t0\t10\t-1"), input)
   res <- abs_bedgraph(input)
   expect_equal(res[[4]], c(3, 5, 1))
   expect_equal(res[, 1:3], data.table::fread(input, header = FALSE)[, 1:3])

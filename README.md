@@ -50,7 +50,7 @@ bin_genome(input_dir = "bedgraphs/", strand = 1,
            bins = 200, fixedBinSizeUpstream = "50:60", fixedBinSizeDownstream = "50:80")
 
 # 3. Plotting: one curve per condition, bin-wise Wilcoxon p-value strips for all pairs
-plot_metagene_experiment(plot_dir = "plots", plot_prefix = "genes",
+plot_metagene_experiment(plot_dir = "plots", file_tag = "genes",
                          run_dir = "binning/genes_3kbup_4kbdown",
                          condition_mapper = data.frame(
                            grep_name    = c("ctrl", "treated"),   # regex matched against file names

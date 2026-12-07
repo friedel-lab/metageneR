@@ -1,273 +1,9 @@
-#' Heatmap of binMatrix conditions
-#' 
-#' @param output_pdf Path to the output PDF file.
-#' @param metagene_data Output of \code{\link{load_metagene_data}}. Provide
-#'   either this or \code{run_dir}.
-#' @param run_dir The run folder where binning took place. Forwarded to
-#'   \code{\link{load_metagene_data}} together with \code{...}.
-#' @param aggr_rep_FUN Function to aggregate replicates. Default \code{mean}.
-#' @param ids_to_subset Character vector of IDs to filter regions.
-#' @param gsub_name Character string to remove from filenames for cleaner names.
-#' @param threads Number of threads for parallel processing.
-#' @param overwrite_rds_objects Logical. Overwrite cached RDS? Default \code{FALSE}.
-#' @param cov_files_to_ignore Regex to exclude coverage files. Default \code{".norm.coverage.csv"}.
-#' 
-#' @param row_order_by How to order rows. One of:
-#'   \describe{
-#'     \item{\code{"mean"}}{Sort descending by row mean. Fast, O(n log n).
-#'       Recommended for large matrices (>5k rows).}
-#'     \item{\code{"hclust"}}{Hierarchical clustering (Ward's method) via
-#'       \code{fastcluster::hclust()} + \code{parallelDist::parDist()}.
-#'       Slow for large matrices (O(n²) memory and time).}
-#'     \item{\code{"none"}}{Keep original row order.}
-#'   }
-#'   Default \code{"mean"}.
-#' @param cluster_cores Integer. Number of cores for parallel distance matrix
-#'   computation via \code{parallelDist::parDist()}. Only used when
-#'   \code{row_order_by = "hclust"}. Default \code{1}.
-#' @param id_sets Named list of character vectors containing feature ids (e.g. from \code{\link{cluster_metagene}$clusters}). 
-#'  Heatmaps are annotated with these clusters, features not in one of these sets are dropped. 
-#'  With \code{id_sets}, rows are ordered by \code{row_order_by} for the first condition, the order is kept for all following conditions. Set \code{"none"} for rows to be ordered exactly as the vectors.
-#'  Default \code{NULL}: no subsets used, rows are ordered individually for each condition.
-#' @param colors Character vector of at least 2 colors defining the gradient.
-#'   Default is a viridis palette (dark purple → yellow), which maps
-#'   near-zero values to dark purple rather than white/light colors.
-#' @param quantile_range Numeric vector of length 2 in \code{[0, 1]} giving the
-#'   lower and upper quantiles used to anchor the color scale. Values outside
-#'   this range are clipped to the nearest color. Default \code{c(0.01, 0.99)},
-#'   which prevents a few high-coverage outliers from washing out the rest.
-#'   Set to \code{c(0, 1)} to use the full min–max range.
-#' @param upstream_label,downstream_label Labels for the TSS and TTS boundary
-#'   marks drawn below the heatmap. Positions are parsed automatically from the
-#'   \code{@@binLength} slot. If the slot does not encode upstream/downstream
-#'   regions no marks are added. Defaults: \code{"TSS"}, \code{"TTS"}.
-#' @param legend_name Title of the color legend. Default \code{NULL} derives it from the
-#'  normalization state recored in the binMatrix object, similar to the metagene plots.
-#' @param pdf_width,pdf_height PDF dimensions in inches. Defaults: 7 x 10.
-#' @param condition_mapper Forwarded to \code{\link{load_metagene_data}} when \code{run_dir} is given.
-#'
-#' @details
-#' One page per condition. Rendering uses \code{ComplexHeatmap} with
-#' \code{use_raster = TRUE} and \code{raster_resize_mat = TRUE}. Resolution is reduced 
-#' to keep the PDF small for genome-wide matrices. 
-#' Color scale is shared across all conditions. Row ordering is applied before
-#' passing to \code{ComplexHeatmap} with \code{cluster_rows = FALSE}.
-#' Column sections (upstream / gene body / downstream) are derived from the
-#' \code{@@binLength} slot and annotated via \code{anno_mark}.
-#' With \code{id_sets} rows are grouped into clusters in the order of the list.
-#'
-#' @returns Invisibly returns \code{output_pdf}.
-#' @export
-#'
-#' @examples
-#' \dontrun{
-#'   heatmap_binMatrix(
-#'     run_dir      = "run/",
-#'     output_pdf   = "plots/heatmaps.pdf",
-#'     row_order_by = "mean"
-#'   )
-#' }
-heatmap_binMatrix <- function(output_pdf, run_dir = NULL, metagene_data = NULL,
-                              condition_mapper = NULL, aggr_rep_FUN = mean, ids_to_subset = NULL, 
-                              gsub_name = NULL, threads = 1, overwrite_rds_objects = FALSE, 
-                              cov_files_to_ignore = ".norm.coverage.csv",
-                              row_order_by = c("mean", "hclust", "none"),
-                              cluster_cores = 1L,
-                              id_sets = NULL,
-                              colors = NULL,
-                              quantile_range = c(0.01, 0.99),
-                              upstream_label = "TSS",
-                              downstream_label = "TTS",
-                              legend_name = NULL,
-                              pdf_width = 7,
-                              pdf_height = 10) {
-  row_order_by <- match.arg(row_order_by)
-  
-  # check arguments
-  if(is.null(run_dir) && is.null(metagene_data)) stop("Provide either run_dir or metagene_data.")
-  if(!is.null(run_dir) && !is.null(metagene_data)) stop("Provide either run_dir or metagene_data, not both.")
 
-  # load data
-  if(is.null(metagene_data)) {
-    metagene_data <- load_metagene_data(
-      run_dir = run_dir, condition_mapper = condition_mapper, aggr_rep_FUN = aggr_rep_FUN,
-      ids_to_subset = ids_to_subset, gsub_name = gsub_name, threads = threads,
-      overwrite_rds_objects = overwrite_rds_objects, cov_files_to_ignore = cov_files_to_ignore
-    )
-  }
-  
-  # validate id sets if set
-  if(!is.null(id_sets)) {
-    if (!is.list(id_sets) || length(id_sets) == 0 || is.null(names(id_sets)) || any(names(id_sets) == "") ||
-        anyDuplicated(names(id_sets)) || !all(vapply(id_sets, is.character, logical(1))))
-      stop("<id_sets> must be a list of character vectors with feature ids and unique names like $clusters from cluster_metagene()")
-    if(anyNA(unlist(id_sets))) stop("<id_sets> contain NA")
-    if(anyDuplicated(unlist(lapply(id_sets, unique)))) stop("<id_sets> overlap, a feature can only be in one list")
-  }
-  
-  grouped <- metagene_data
-  if (!is.list(grouped) || is.null(names(grouped))) stop("metagene_data must be a named list of binMatrix objects (see load_metagene_data()).")
-  n <- length(grouped)
-  if(n == 0) stop("metagene_data is empty.")
-  message("[heatmap_binmatrix] Data has ", n, " condition(s).")
-  
-  # render title
-  if(is.null(legend_name)) {
-    binMat1 <- grouped[[1]]
-    legend_name <- if(isTRUE(getAttribute(binMat1, "norm.binlength"))) "coverage per bp" else "coverage per bin"
-    if(isTRUE(getAttribute(binMat1, "norm.libsize"))) legend_name <- paste0(legend_name, "\n/ library size * \n", 10^9)
-    if (isTRUE(getAttribute(binMat1, "norm.maxShape"))) legend_name <- "coverage normed\nby shape max"
-    if (isTRUE(getAttribute(binMat1, "norm.sumShape"))) legend_name <- "coverage normed\nby shape sum"
-  }
-  
-  # package checks
-  if (!requireNamespace("ComplexHeatmap", quietly = TRUE))
-    stop("Package 'ComplexHeatmap' required. Install via: BiocManager::install('ComplexHeatmap')")
-  if (!requireNamespace("circlize", quietly = TRUE))
-    stop("Package 'circlize' required. Install via: install.packages('circlize')")
-  if (row_order_by == "hclust") {
-    if (!requireNamespace("fastcluster", quietly = TRUE))
-      stop("Package 'fastcluster' required for hclust. Install via: install.packages('fastcluster')")
-    if (!requireNamespace("parallelDist", quietly = TRUE))
-      stop("Package 'parallelDist' required for hclust. Install via: install.packages('parallelDist')")
-  }
-
-  if (is.null(colors)) colors <- grDevices::hcl.colors(9, "viridis")
-
-  mats <- lapply(grouped, function(bm) bm@cov)
-  if(!is.null(id_sets)) {
-    keep <- unique(unlist(id_sets))
-    mats <- lapply(mats, function(m) m[rownames(m) %in% keep, , drop = FALSE])
-  }
-
-  # Shared color function across all conditions, clipped to quantile range
-  all_vals <- unlist(lapply(mats, as.vector), use.names = FALSE)
-  all_vals <- all_vals[is.finite(all_vals)]
-  col_limits <- quantile(all_vals, probs = quantile_range)
-  message("[heatmap_binMatrix] Color scale clipped to [",
-          round(col_limits[1], 3), ", ", round(col_limits[2], 3),
-          "] (quantiles ", quantile_range[1], "-", quantile_range[2], ")")
-  col_fun  <- circlize::colorRamp2(
-    seq(col_limits[1], col_limits[2], length.out = length(colors)),
-    colors
-  )
-
-  # Parse upstream/downstream bin counts from @binLength of first non-empty condition
-  boundary_bins <- NULL
-  for (bm in grouped) {
-    bl <- bm@binLength
-    if (length(bl) == 0L) next
-    parts <- strsplit(bl[1L], ",")[[1L]]
-    if (length(parts) < 3L) break
-    up_bins   <- suppressWarnings(as.integer(strsplit(parts[1L], ":")[[1L]][2L]))
-    down_bins <- suppressWarnings(as.integer(strsplit(parts[3L], ":")[[1L]][2L]))
-    if (!anyNA(c(up_bins, down_bins))) {
-      body_bins <- ncol(bm@cov) - up_bins - down_bins
-      boundary_bins <- list(upstream = up_bins, body = body_bins, downstream = down_bins)
-      message("[heatmap_binMatrix] Region boundaries: ",
-              up_bins, " upstream / ", body_bins, " body / ", down_bins, " downstream bins.")
-    }
-    break
-  }
-  
-  # generate cluster bands
-  row_split <- NULL
-  if(!is.null(id_sets)) {
-    ref <- mats[[1]]
-    bands <- lapply(id_sets, function(ids) rownames(order_heatmap_rows(ref[intersect(ids, rownames(ref)), , drop = FALSE], row_order_by, cluster_cores)))
-    sizes <- vapply(bands, length, integer(1))
-    requested <- vapply(id_sets, function(ids) length(unique(ids)), integer(1))
-    if (any(sizes == 0)) stop("[heatmap_binMatrix] None of the ids of <id_sets> '", paste(names(id_sets)[sizes == 0], collapse = "', '"), "' are in the data, check format.")
-    message("[heatmap_binMatrix] Heatmap bands (ids found / requested): ", paste0(names(id_sets), " = ", sizes, "/", requested, collapse = ", "),
-            "; rows ordered by ", row_order_by, " of ", names(mats)[1])
-    band_labels <- paste0(names(id_sets), "\n(n=", sizes, ")")
-    row_split <- factor(rep(band_labels, sizes), levels = band_labels)
-    row_order <- unlist(bands, use.names = FALSE)
-  }
-
-  dir.create(dirname(output_pdf), showWarnings = FALSE, recursive = TRUE)
-
-  pdf(output_pdf, width = pdf_width, height = pdf_height)
-  on.exit(dev.off(), add = TRUE)
-
-  for (cond_name in names(mats)) {
-    message("[heatmap_binMatrix] Processing condition: ", cond_name)
-    mat <- mats[[cond_name]]
-
-    if (nrow(mat) == 0L) {
-      warning("Condition '", cond_name, "': empty matrix, skipping.")
-      next
-    }
-
-    if(is.null(id_sets)) {
-      message("[heatmap_binMatrix] ordering ", nrow(mat), " rows by ", row_order_by, " for: ", cond_name)
-      mat <- order_heatmap_rows(mat, row_order_by, cluster_cores)
-    } else {
-      mat <- mat[row_order, , drop = FALSE]
-    }
-
-    boundary_at     <- c(boundary_bins$upstream, boundary_bins$upstream + boundary_bins$body)
-    boundary_labels <- c(upstream_label, downstream_label)
-
-    top_anno <- if (!is.null(boundary_bins))
-      ComplexHeatmap::HeatmapAnnotation(
-        which = "column",
-        mark  = ComplexHeatmap::anno_mark(
-          at        = boundary_at,
-          labels    = boundary_labels,
-          side      = "top",
-          labels_gp = grid::gpar(fontsize = 9)
-        )
-      )
-    else NULL
-
-    bottom_anno <- if (!is.null(boundary_bins))
-      ComplexHeatmap::HeatmapAnnotation(
-        which = "column",
-        mark  = ComplexHeatmap::anno_mark(
-          at        = boundary_at,
-          labels    = boundary_labels,
-          side      = "bottom",
-          labels_gp = grid::gpar(fontsize = 9)
-        )
-      )
-    else NULL
-
-    ht <- ComplexHeatmap::Heatmap(
-      mat,
-      col                = col_fun,
-      na_col             = grDevices::hcl.colors(1, "viridis"),
-      name               = legend_name,
-      column_title       = cond_name,
-      show_row_names     = FALSE,
-      show_column_names  = FALSE,
-      cluster_rows       = FALSE,
-      cluster_columns    = FALSE,
-      row_split          = row_split,
-      cluster_row_slices = FALSE,
-      row_title_rot      = 0,
-      row_gap            = grid::unit(2, "mm"),
-      top_annotation     = top_anno,
-      bottom_annotation  = bottom_anno,
-      use_raster         = TRUE,
-      raster_resize_mat  = TRUE,
-      height             = grid::unit(pdf_height - 2, "inches")
-    )
-
-    ComplexHeatmap::draw(ht)
-    message("[heatmap_binMatrix] Page written for: ", cond_name)
-  }
-
-  message("[heatmap_binMatrix] Done. PDF saved: ", output_pdf)
-  invisible(output_pdf)
-}
-
-
-#' compare metagene rpofiles of two conditions
+#' compare metagene profiles of two conditions
 #' 
 #' This method quantifies per-bin differences between two conditions of an experiment (sample-vs-sample comparisons, for the effect of filtering on a single sample see \code{\link{filtering_impact}})
-#' condition-level data returned by \code{\link{load_metagene_data}} is always normalized by library size and binlength so values are comparable across conditions by design
-#' result magnitues are data-dependent (compare bins within one binning run rather than across different experiments)
+#' condition-level data returned by \code{\link{load_metagene_data}} is normalized by binlength (and optionally/by default by library size) so values are comparable across conditions by design
+#' result magnitudes are data-dependent (compare bins within one binning run rather than across different experiments)
 #' @section Choosing a method:
 #' \describe{
 #'   \item{\code{"difference"}}{Signed per-bin difference of the aggregated
@@ -287,7 +23,7 @@ heatmap_binMatrix <- function(output_pdf, run_dir = NULL, metagene_data = NULL,
 #'   \item{\code{"wilcoxon"}}{Per-bin paired Wilcoxon signed-rank test across
 #'     common features - the same test as the p-value strips of
 #'     \code{\link{plot_metagene_experiment}}. \code{value} holds the median
-#'     paired difference (effect size) and \code{n_pairs} the number of
+#'     paired difference (\code{conditions[2] - conditions[1]}) and \code{npairs} the number of
 #'     non-tied pairs actually informing the test.}
 #' }
 #'
@@ -309,8 +45,8 @@ heatmap_binMatrix <- function(output_pdf, run_dir = NULL, metagene_data = NULL,
 #' @param ... Forwarded to \code{load_metagene_data} when \code{run_dir} is used.
 #'
 #' @returns A data.frame with one row per bin and a fixed schema: \code{bin},
-#'   \code{cond_a}, \code{cond_b}, \code{method}, \code{value}, \code{p_raw},
-#'   \code{p_adj}, \code{n_pairs}. The last three are \code{NA} except for
+#'   \code{cond_1}, \code{cond_2}, \code{method}, \code{value}, \code{p},
+#'   \code{padj}, \code{npairs}. The last three are \code{NA} except for
 #'   \code{method = "wilcoxon"}.
 #' 
 #' @export
@@ -339,7 +75,8 @@ compare_metagene <- function(metagene_data = NULL, run_dir = NULL, conditions = 
   cov_2 <- shape_2@attributes[["cov"]]
   if(ncol(cov_1) != ncol(cov_2)) stop("bin numbers differ between conditions (", ncol(cov_1), " vs ", ncol(cov_2), ").")
   nr_bins <- ncol(cov_1)
-  res <- data.frame(bin = seq_len(nr_bins), cond1 = conditions[1], cond2 = conditions[2], method = method)
+  res <- data.frame(bin = seq_len(nr_bins), cond1 = conditions[1], cond2 = conditions[2], 
+                    method = method, p = NA, padj = NA, npairs = NA)
   if(method == "difference") {
     res$value <- shape_2@attributes[["meta"]] - shape_1@attributes[["meta"]]
   } else if(method == "rmsd") {
@@ -348,7 +85,7 @@ compare_metagene <- function(metagene_data = NULL, run_dir = NULL, conditions = 
   } else if(method == "wasserstein") {
     res$value <- vapply(seq_len(nr_bins), function(i) wasserstein(cov_1[, i], cov_2[, i]), numeric(1))
   } else if(method == "wilcoxon") {
-    wilcox_res <- binwise_wilcox(cov_1, cov_2, p_adjust = p_adjust)
+    wilcox_res <- binwise_wilcox(cov_2, cov_1, p_adjust = p_adjust)
     res$value <- wilcox_res$effect
     res$p <- wilcox_res$praw
     res$padj <- wilcox_res$padj
@@ -375,24 +112,41 @@ compare_metagene <- function(metagene_data = NULL, run_dir = NULL, conditions = 
 #'   \item{\code{"population_changed"}}{Feature sets differ beyond a subset
 #'     relation (e.g. gene-level vs transcript-level annotation). Curve-level
 #'     comparison only, since changes cannot be attributed to individual rows.}
+#'   \item{\code{"identical"}}{Same features and values, nothing changed. Gives a warning.}
 #' }
 #'
 #' To compare the effect of a plotting normalization instead, call
 #' \code{\link{get_metagene_profiles}} twice with different norm settings.
 #'
-#' @param before,after Outputs of \code{\link{load_metagene_data}} holding the
-#'   same condition before and after the processing step.
+#' @param before,after Outputs of \code{\link{load_metagene_data}} or single binMatrices 
+#'  holding the same condition before and after the processing step.
 #' @param condition Name of the condition to compare. May be omitted when both
 #'   objects hold exactly one condition.
 #' @param aggregateFun Function aggregating features per bin. Default \code{mean}.
-#' @returns A list with \code{summary} (comparison_type, feature counts,
-#'   percent of features and of signal removed, maximum absolute percent
-#'   change and its bin, number of zero-baseline bins) and \code{per_bin}
-#'   (data.frame: \code{bin}, \code{curve_before}, \code{curve_after},
-#'   \code{pct_change}, \code{curve_removed}).
+#' @returns A list with
+#'   \describe{
+#'     \item{\code{summary}}{\code{comparison_type} (see above); \code{n_before}, \code{n_after}
+#'       (number of features); \code{n_removed} and \code{percent_features_removed} (features of
+#'       \code{before} missing from \code{after}); \code{percent_signal_removed} (their share of the
+#'       total coverage of \code{before}, \code{"filtering"} only, otherwise \code{NA});
+#'       \code{largest_percent_change} (signed percent change at the bin that changed most) and
+#'       \code{largest_percent_change_atBin} (that bin).}
+#'     \item{\code{per_bin}}{data.frame with \code{bin}, \code{curve_before}, \code{curve_after},
+#'       \code{percent_changed} (\code{NA} in bins where \code{curve_before} is 0) and
+#'       \code{curve_removed} (aggregated profile of the removed features, \code{"filtering"} only,
+#'       otherwise \code{NA}).}
+#'   }
 #' @export
 filtering_impact <- function(before, after, condition = NULL, aggregateFun = mean) {
   # check validity of inputs
+  
+  # is it a single binmatrix or a list of only one binmatrix? -> pass; else fail
+  if(inherits(before, "binMatrix")) before <- list(before)
+  if(inherits(after, "binMatrix")) after <- list(after)
+  is_bm_list <- function(x) is.list(x) && length(x) > 0 && all(vapply(x, inherits, logical(1), what = "binMatrix"))
+  if(!is_bm_list(before)) stop("<before> must be a binMatrix or a list of binMatrix objects e.g. generated by load_metagene_data()")
+  if(!is_bm_list(after)) stop("<after> must be a binMatrix or a list of binMatrix objects e.g. generated by load_metagene_data()")
+  
   # only one condition present or <condition> set? is the condition present in both before/after?
   if(is.null(condition)) {
     if(length(before) != 1) stop("<before> has more than one condition, either subset <before> or provide <condition>")
@@ -498,9 +252,11 @@ detect_outlier_features <- function(binMat, method = c("influence", "MAD", "quan
   report_only <- FALSE
   if(is.null(threshold)) {
     threshold <- switch(method, influence = 0.1, MAD = 3, quantile = 0.99)
+  } else if(length(threshold) != 1) {
+    stop("<threshold> must be a single number or NA for report-only mode.")
   } else if(is.na(threshold)){
     report_only <- TRUE
-  } else if(!is.numeric(threshold) || length(threshold) != 1) {
+  } else if(!is.numeric(threshold)) {
     stop("<threshold> must be a single number or NA for report-only mode.")
   } else if(method == "MAD"){
     if(threshold <= 0) stop("<threshold> must be positive.")
@@ -512,6 +268,8 @@ detect_outlier_features <- function(binMat, method = c("influence", "MAD", "quan
   if(!is.list(binMat) || length(binMat) == 0 || !all(vapply(binMat, inherits, logical(1), what = "binMatrix")))
     stop("<binMat> must be a binMatrix or a list of binMatrix objects e.g. generated by load_metagene_data()")
   if(is.null(names(binMat))) names(binMat) <- paste0("condition_", seq_along(binMat))
+  if(anyDuplicated(names(binMat)))
+    stop("Condition names must be unique: ", paste(names(binMat), collapse = ", "))
   
   cutoffs <- numeric(0)
   stats_list <- list()
@@ -593,7 +351,8 @@ detect_outlier_features <- function(binMat, method = c("influence", "MAD", "quan
 #' cluster features by metagene profiles
 #' 
 #' Groups features into \code{k} clusters by the shape of their coverage profile. 
-#' Each profile is scaled to a sum of 1 with \code{normBy = "sum"} per default (like normByShapeSum = TRUE for plotting) or alternatively to the shape max or not at all (only normalization to sequencing depth and binlength at load_metagene()).
+#' Each profile is scaled to a sum of 1 with \code{normBy = "sum"} per default (like \code{normByShapeSum = TRUE} for plotting) 
+#'  or alternatively to the shape max or not at all (only normalization applied by \code{\link{load_metagene_data}()}).
 #' For several conditions given in a list of binMatrices, profiles are scaled together across conditions. 
 #' That is, features with a similar coverage distribution across conditions end up in the same cluster regardless of the extent of their coverage. 
 #' With \code{normBy  = "none"}, coverage values are used as is and strongly covered features separate from weakly covered. 
@@ -603,13 +362,19 @@ detect_outlier_features <- function(binMat, method = c("influence", "MAD", "quan
 #' All conditions must contain the same features in the same order, which should be given after one binning run. 
 #' Features with zero coverage are dropped for clustering and returned with \code{$no_coverage}
 #' 
-#' @param binmat A single \code{binMatrix} or a named list of \code{binMatrix} objects as generated from \code{load_metagene_data()}
+#' @param binmat A single \code{binMatrix} or a named list of \code{binMatrix} objects 
+#'  as generated from \code{\link{load_metagene_data}()}
 #' @param k Number of clusters, a single integer >= 2
 #' @param conditions Character vector naming conditions of \code{binmat} that should be used. Default NULL
 #' @param normBy Normalization applied to the profile of each feature (across all conditions)
-#' \code{"sum"} default, profile sums to 1
-#' \code{"max"} divides the profile by its largest value
-#' \code{"none"} uses the coverage values (which are already normalized by binlength and lib size via load_metagene())
+#' \describe{
+#'  \item{\code{"sum"}}{default, profile sums to 1}
+#'  \item{\code{"max"}}{divides the profile by its largest value}
+#'  \item{\code{"none"}}{uses the coverage values (which are already normalized by binlength 
+#'  (and potentially/by default by lib size) via \code{\link{load_metagene_data}()})}
+#' }
+#' @param cluster_cores Number of threads for calculating the distance matrix (with \code{parallelDist::parDist()}). 
+#'  Default \code{1}.
 #' 
 #' @returns A list with \code{$clusters}: named list with ID sets, 
 #' \code{$tree}: the hclust object obtained from clustering, 
@@ -623,8 +388,10 @@ cluster_metagene <- function(binmat, k, conditions = NULL, normBy = c("sum", "ma
   if(!is.numeric(k) || length(k) != 1 || !is.finite(k) || k < 2 || k != round(k)) stop("<k> must be a finite number >= 2")
   if(inherits(binmat, "binMatrix")) binmat <- list(condition_1 = binmat)
   if(!is.list(binmat) || length(binmat) == 0 || !all(vapply(binmat, inherits, logical(1), what = "binMatrix"))) 
-    stop("<binmat> must be a binMatrix object or a list of binMatrix objects e.g. from load_meatgene_data()")
+    stop("<binmat> must be a binMatrix object or a list of binMatrix objects e.g. from load_metagene_data()")
   if(is.null(names(binmat))) names(binmat) <- paste0("condition_", seq_along(binmat))
+  if(anyDuplicated(names(binmat)))
+    stop("Condition names must be unique: ", paste(names(binmat), collapse = ", "))
   
   if(!is.null(conditions)) {
     conditions <- unique(conditions)
@@ -657,7 +424,7 @@ cluster_metagene <- function(binmat, k, conditions = NULL, normBy = c("sum", "ma
   no_cov_rows <- rownames(full)[rowSums(full) == 0]
   if(length(no_cov_rows)) message("[cluster_metagene] Dropping ", length(no_cov_rows), " with zero coverage in all conditions.")
   full <- full[rowSums(full)>0, , drop = FALSE]
-  if(length(full) <= k) stop("[cluster_metagene] Less than", k, "features left to cluster.")
+  if(nrow(full) < k) stop("[cluster_metagene] Less than ", k, " features left to cluster.")
   
   # normalization 
   if(normBy == "sum") full <- full / rowSums(full)
@@ -742,10 +509,3 @@ binwise_wilcox <- function(cov_a, cov_b, p_adjust = "bonferroni") {
   data.frame(praw = praw, padj = padj, npairs = npairs, effect = effect)
 }
 
-order_heatmap_rows <- function(mat, row_order_by, cluster_cores){
-  if(nrow(mat) < 2L || row_order_by == "none") return(mat)
-  if(row_order_by == "mean") return(mat[order(rowMeans(mat, na.rm = TRUE), decreasing = TRUE), , drop = FALSE])
-  tmp <- mat
-  tmp[!is.finite(tmp)] <- 0
-  mat[fastcluster::hclust(parallelDist::parDist(tmp, threads = cluster_cores), method = "ward.D2")$order, , drop = FALSE]
-}

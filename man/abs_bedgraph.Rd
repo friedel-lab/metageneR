@@ -2,12 +2,12 @@
 % Please edit documentation in R/bt_tools.R
 \name{abs_bedgraph}
 \alias{abs_bedgraph}
-\title{Converts negative score values in a BEDgraph file to their absolute values}
+\title{Converts negative bedgraph values positive}
 \usage{
 abs_bedgraph(input, output_file = NULL)
 }
 \arguments{
-\item{input}{Path to a \code{.bedgraph} file.}
+\item{input}{Path to a \code{.bedgraph} file (any extension for bedgraph works).}
 
 \item{output_file}{Path for the output \code{.bedgraph} file.
 If NULL, returns the result as a data.table.}
@@ -16,16 +16,30 @@ If NULL, returns the result as a data.table.}
 If \code{output_file} is given, its path invisibly. Otherwise a data.table.
 }
 \description{
-Converts negative score values in a BEDgraph file to their absolute values
+Apply to minus-strand bedgraphs to remove the sign, such that the file can be binned with \code{\link{bin_genome}()}.
+Only apply to bedgraphs where the minus sign indicates the minus strand (not e.g. on ratios or difference tracks)!!
 }
 \details{
-Requires a Unix shell with awk.
-Only the fourth (score) column is modified. When \code{output_file} is given, the
-conversion is done with two streaming \code{awk} passes — no full file load into R
-memory. If no negative values are present the file is copied unchanged.
+Only the fourth (score) column is modified.
+The whole file is read to memory so make sure you have the capacity for this.
+
+A file with mixed positive and negative values stops with an error as pure conversion would mess with the background of your files.
+\itemize{
+\item A file holding both strands (plus strand positive, minus strand negative) has to
+be split by sign first, see the examples. Rows with 0 carry no coverage and are dropped.
+\item Ratio or difference tracks (e.g. log2 sample/input, ChIP minus input) are not
+coverage: a negative value means "less than the control", and making it positive
+would turn depletion into enrichment. These files cannot be used as coverage.
+}
 }
 \examples{
 \dontrun{
   abs_bedgraph("signal_neg.bedgraph", "signal_abs.bedgraph")
+
+  # a file with both strands: split by sign, then make the minus strand positive
+  bg <- data.table::fread("sample_both.bedgraph", header = FALSE)
+  data.table::fwrite(bg[V4 > 0], "sample_pos.bedgraph", sep = "\t", col.names = FALSE)
+  data.table::fwrite(bg[V4 < 0], "sample_neg.bedgraph", sep = "\t", col.names = FALSE)
+  abs_bedgraph("sample_neg.bedgraph", "sample_neg.bedgraph")
 }
 }

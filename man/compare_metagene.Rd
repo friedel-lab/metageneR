@@ -2,7 +2,7 @@
 % Please edit documentation in R/comparator_metrics.R
 \name{compare_metagene}
 \alias{compare_metagene}
-\title{compare metagene rpofiles of two conditions}
+\title{compare metagene profiles of two conditions}
 \usage{
 compare_metagene(
   metagene_data = NULL,
@@ -43,14 +43,14 @@ conservative alternative.}
 }
 \value{
 A data.frame with one row per bin and a fixed schema: \code{bin},
-\code{cond_a}, \code{cond_b}, \code{method}, \code{value}, \code{p_raw},
-\code{p_adj}, \code{n_pairs}. The last three are \code{NA} except for
+\code{cond_1}, \code{cond_2}, \code{method}, \code{value}, \code{p},
+\code{padj}, \code{npairs}. The last three are \code{NA} except for
 \code{method = "wilcoxon"}.
 }
 \description{
 This method quantifies per-bin differences between two conditions of an experiment (sample-vs-sample comparisons, for the effect of filtering on a single sample see \code{\link{filtering_impact}})
-condition-level data returned by \code{\link{load_metagene_data}} is always normalized by library size and binlength so values are comparable across conditions by design
-result magnitues are data-dependent (compare bins within one binning run rather than across different experiments)
+condition-level data returned by \code{\link{load_metagene_data}} is normalized by binlength (and optionally/by default by library size) so values are comparable across conditions by design
+result magnitudes are data-dependent (compare bins within one binning run rather than across different experiments)
 }
 \section{Choosing a method}{
 
@@ -72,7 +72,7 @@ replicate count.}
 \item{\code{"wilcoxon"}}{Per-bin paired Wilcoxon signed-rank test across
 common features - the same test as the p-value strips of
 \code{\link{plot_metagene_experiment}}. \code{value} holds the median
-paired difference (effect size) and \code{n_pairs} the number of
+paired difference (\code{conditions[2] - conditions[1]}) and \code{npairs} the number of
 non-tied pairs actually informing the test.}
 }
 }

@@ -9,8 +9,8 @@ bin_genome(
   strand,
   annotation,
   output_dir,
+  bins,
   strand_pattern = "pos/neg",
-  bins = NULL,
   grep_pattern = NULL,
   fixedBinSizeUpstream = NULL,
   fixedBinSizeDownstream = NULL,
@@ -22,50 +22,50 @@ bin_genome(
 )
 }
 \arguments{
-\item{input_dir}{A character string of path to the folder containing bedgraph files.}
+\item{input_dir}{A character string, path to the folder containing bedgraph or bigwig files.}
 
-\item{strand}{An integer in c(-1, 0, 1) to specify if and how the strandedness
+\item{strand}{An integer in c(-1, 0, 1), specify if and how the strandedness
 of coverage files should be considered.
 0: no filter | 1: regular stranded | -1: reverse stranded.
-if \code{strand != 0}, it groups files by applying grep according to
-the \code{strand_pattern}.}
+if \code{strand != 0}, it groups files by applying grep according to the \code{strand_pattern}.}
 
-\item{annotation}{A character string of path to annotation file in BED format.}
+\item{annotation}{A character string, path to annotation file in BED format e.g. from \code{\link{make_windows}()}.}
 
-\item{output_dir}{Output folder for binGenome.sh}
+\item{output_dir}{A character string, output folder. Is created if missing, holds \code{config.json}, \code{log.txt} and the results in \verb{out/}.
+If it already exists, you asked whether to overwrite it or receive a warning in non-interactive sessions.}
 
-\item{strand_pattern}{Identifiers for positive and negative strand to match
-in the names of bedgraph files, separated by '/'.
+\item{bins}{An integer, number of bins to bin the gene body.}
+
+\item{strand_pattern}{A character string, identifiers for positive and negative strand to match
+in the names of bedgraph files, separated by '/'. Matched literally.
 First element corresponds to positive and second to negative. Default is "pos/neg".}
 
-\item{bins}{Number of bins to bin the gene body.}
+\item{grep_pattern}{A character string, regex pattern (perl) to select bedgraphs by name.}
 
-\item{grep_pattern}{Filter for a grep pattern in files. perl is TRUE.}
+\item{fixedBinSizeUpstream, fixedBinSizeDownstream}{A character string, format: "binsize:binnumber".
+Specifies the regions up/downstream of the gene body for binning. Default \code{NULL}.
+used for binning the upstream or downstream regions, respectively.}
 
-\item{fixedBinSizeUpstream, fixedBinSizeDownstream}{Specifies the parameters that will be
-used for binning the upstream or downstream regions, respectively. Format: "binsize:binnumber".}
+\item{bedgraphNames, annotationNames}{A character string, names for the bedgraph and annotation files, comma-separated}
 
-\item{bedgraphNames, annotationNames}{A character vector of names for bedgraph and annotation files.}
+\item{cores}{An integer, number of threads to use. Default: max(1, parallel::detectCores() - 2)}
 
-\item{cores}{Number of threads to use. Default: max(1, parallel::detectCores() - 2)}
+\item{normalize}{Logical. If \code{TRUE}, an additional per-gene normalized version is written. \code{\link{load_metagene_data}()} skips these by default.}
 
-\item{normalize}{Logical. If \code{TRUE}, an additional per-gene normalized version is written.}
-
-\item{tmpDir}{Path to a tmp directory. If NULL (default), java temp dir is used. Set a tempDir if the default is too small or not writable}
+\item{tmpDir}{A character string, path to a tmp directory. If NULL (default), java temp dir is used. Set a tempDir if the default is too small or not writable}
 }
 \value{
 Returns the \code{output_dir} invisibly.
 }
 \description{
-Runs the genomeBinner watchdog module base (jar is shipped with the package)
-on every bedgraph in the \code{input_dir} (if matching the \code{grep_pattern}) and prints the binMatrices to \code{output_dir}.
-Prints the log of how many regions were too small for binning in each sample.
-If stranded, pos and neg are merged and and named after the file given as positive strand (minus/neg for strand -1).
+Runs the genomeBinner watchdog module base (jar is shipped with the package, set another path with \code{\link{set_binGenome_path}()})
+on every bedgraph in the \code{input_dir} (if matching the \code{grep_pattern}) and prints the binMatrices to \code{output_dir/out}.
 }
 \details{
-For binning, only files with .bedgraph extension in the \code{input_dir} are considered.
-The function filters the files by "\\.bedgraph$", hence grep_pattern does not have to include the extension.
-If your data does not have the correct format, consider one of our conversion methods.
+For binning, files with .bedgraph/.bg or .bigwig/.bw extension in the \code{input_dir} are considered.
+The function filters the files by a bedgraph/bigwig file ending, hence grep_pattern does not have to include the extension.
+If your data does not have the correct format, consider one of our conversion methods (\code{\link{conversion_bg_overview}()}).
+Bedgraphs with negative values can not be used for binning, see \code{\link{abs_bedgraph}()} for files with negative coverage values for the minus strand.
 
 The \code{strand_pattern} is used literally, so user should not escape regex metacharacters.
 For example, by strand_pattern = "+/-", plus is matched literally without any problem.

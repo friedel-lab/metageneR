@@ -10,8 +10,9 @@
   "title": "example",
   "normByShapeSum": false,
   "normByShapeMax": false,
-  "aggregateFun": ["function (x, ...) ", "UseMethod(\"mean\")"],
+  "aggregateFun": "mean",
   "performWilcoxTest": false,
-  "filename": "all_example",
+  "pvThresholdsVec": [0.05, 0.001, 1e-05],
+  "file_tag": "all_example",
   "binMatrixList_names": ["DMSO", "FP 12.5 min", "FP 25 min"]
 }

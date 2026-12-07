@@ -7,24 +7,26 @@
 \usage{
 plot_metagene_from_binmatrix(
   plot_dir,
-  file_name,
+  file_tag,
   binMatrixList,
   pvThresholdsVec = c(0.05, 10^-3, 10^-5),
   ...
 )
 
-args_for_metagene_plot()
+args_for_metagene_plot(arg = NULL)
 }
 \arguments{
 \item{plot_dir}{A character string. Where to save PDF output.}
 
-\item{file_name}{A character string. File identifier.
+\item{file_tag}{A character string to name the output as \verb{metagene_<file_tag>.pdf} and \verb{<file_tag>.json}
 Currently "metagene_" is automatically added as prefix.}
 
 \item{binMatrixList}{List of binMatrix instances.}
 
 \item{pvThresholdsVec}{A vector of numeric between 0 and 1 to use
 as p-value thresholds in defaultPvalueColorTransformer for Wilcoxon test.}
+
+\item{arg}{Optional character vector of argument names. If given, only arguments with an exact match are printed.}
 }
 \value{
 Returns no value. Prints the parameters.

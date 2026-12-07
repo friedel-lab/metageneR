@@ -13,7 +13,8 @@ get_metagene_profiles(
   gsub_name = NULL,
   threads = 1,
   overwrite_rds_objects = FALSE,
-  cov_files_to_ignore = ".norm.coverage.csv",
+  cov_files_to_ignore = ".norm.coverage.tsv",
+  normByLibSize = TRUE,
   normByShapeSum = FALSE,
   normByShapeMax = FALSE,
   aggregateFun = mean,
@@ -45,6 +46,9 @@ Ignored when \code{metagene_data} is provided.}
 
 \item{cov_files_to_ignore}{Regex to exclude files. Ignored when \code{metagene_data} is provided.}
 
+\item{normByLibSize}{Logical. See \code{\link{load_metagene_data}}. Default \code{TRUE}.
+Ignored when \code{metagene_data} is provided.}
+
 \item{normByShapeSum}{Logical. Normalize by shape sum. Default \code{FALSE}.}
 
 \item{normByShapeMax}{Logical. Normalize by shape max. Default \code{FALSE}.}
@@ -57,6 +61,8 @@ or \code{"long"} (columns: condition, bin, value).}
 \value{
 A data.frame. Wide: columns \code{bin}, plus one per condition.
 Long: columns \code{condition}, \code{bin}, \code{value}.
+Note: Values are coverage per bp aggregated over features (per default scaled as if each sample had 10^9 covered bases)
+Data loaded with \code{normByLibSize = FALSE} keeps the scale of the bedgraphs
 }
 \description{
 Returns the aggregated per-bin signal profiles that would be plotted

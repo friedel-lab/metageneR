@@ -10,8 +10,9 @@
   "title": "example_occupancy",
   "normByShapeSum": true,
   "normByShapeMax": false,
-  "aggregateFun": ["function (x, ...) ", "UseMethod(\"mean\")"],
+  "aggregateFun": "mean",
   "performWilcoxTest": false,
-  "filename": "all_example_occupancy",
+  "pvThresholdsVec": [0.05, 0.001, 1e-05],
+  "file_tag": "all_example_occupancy",
   "binMatrixList_names": ["DMSO", "FP 12.5 min", "FP 25 min"]
 }

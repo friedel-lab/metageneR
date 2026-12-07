@@ -12,7 +12,8 @@ load_metagene_data(
   gsub_name = NULL,
   threads = 1,
   overwrite_rds_objects = FALSE,
-  cov_files_to_ignore = ".norm.coverage.csv"
+  cov_files_to_ignore = ".norm.coverage.tsv",
+  normByLibSize = TRUE
 )
 }
 \arguments{
@@ -33,7 +34,11 @@ conditions are auto-detected from coverage files or a cached RDS.}
 
 \item{overwrite_rds_objects}{Logical. Overwrite cached RDS? Default \code{FALSE}.}
 
-\item{cov_files_to_ignore}{Regex to exclude coverage files. Default \code{".norm.coverage.csv"}.}
+\item{cov_files_to_ignore}{Regex to exclude coverage files. Default \code{".norm.coverage.tsv"}.}
+
+\item{normByLibSize}{Logical. Normalize each replicate by its library size (total coverage in the .sum.tsv file) and multiply by 10^9 before aggregating.
+Set to \code{FALSE} for bedgraphs that are already scaled (e.g. by spike-in factors).
+Default \code{TRUE}. Cached in a separate file (\code{matrix_aggr_with_mean_nolibnorm.Rds} for \code{aggr_rep_FUN = mean})}
 }
 \value{
 A named list of aggregated binMatrix objects (one per condition).

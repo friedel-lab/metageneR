@@ -2,11 +2,11 @@
 % Please edit documentation in R/plotting.R
 \name{plot_metagene_from_json}
 \alias{plot_metagene_from_json}
-\title{Re-plot using pars in json}
+\title{Re-plot using parameters in json}
 \usage{
 plot_metagene_from_json(
   plot_dir,
-  file_name,
+  file_tag,
   path_to_binMatrixList,
   json_file,
   ids_to_subset = NULL,
@@ -14,21 +14,35 @@ plot_metagene_from_json(
 )
 }
 \arguments{
-\item{plot_dir}{Where to save PDF of the plot}
+\item{plot_dir}{Folder in which to save the plot pdf.}
 
-\item{file_name}{File identifier. "metagene_" gets added as prefix.}
+\item{file_tag}{File identifier. The output is named \verb{metagene_<file_tag>.pdf} and \verb{<file_tag>.json}
+Set to \code{NULL} if the file_tag stored in the JSON file should be used. This overwrites the original plot and JSON if \code{plot_dir} is the same as for the original.}
 
 \item{path_to_binMatrixList}{Path to the RDS object of aggregated binMatrices
-that has been created by \code{plot_metagene_experiment()}.}
+that has been created by \code{\link{load_metagene_data}()} (also invoked via the plotting functions, not for runs with \code{ids_to_subset} or \code{gsub_name}).}
 
-\item{json_file}{JSON file with a list of parameters to use in plotting}
+\item{json_file}{Path to the JSON file with a list of parameters to use in plotting.
+Note: Parameters for \code{aggregateFun} or \code{smooth} are stored as text.
+Functions from a package like median or smooth can be rebuilt from the JSON,
+other functions like \code{function(x) mean(x, trim = tr)} with tr being a value in your session
+might fail when re-plotting. Pass the function via \code{aggregateFun = } or \code{smooth = } again
+to be safe.}
 
-\item{...}{Parameters to set/overwrite those in the JSON. Same as \code{plot_metagene_experiment()}.}
+\item{ids_to_subset}{A character vector of feature IDs. Only these features are plotted.
+Default \code{NULL} (all features).}
+
+\item{...}{Parameters that overwrite those in the JSON: the plotting arguments listed by
+\code{\link{args_for_metagene_plot}()}, \code{pvThresholdsVec}, and \code{width}, \code{height}, \code{pointsize}
+of the PDF. Other arguments of \code{plot_metagene_experiment()} (e.g. \code{condition_mapper},
+\code{region_start_label}) have no effect here and are ignored with a warning.}
+}
+\value{
+No return value. Creates the PDF and JSON in \code{plot_dir}.
 }
 \description{
-This function enables re-plotting of a metagene plot
-by using parameters given in a JSON file and by specifying parameters
-to overwrite those in the JSON.
-The JSON file should have an attribute called binMatrixList_names, which
-indicate the conditions to be compared.
+This function enables re-plotting of a metagene plot by using parameters given in a JSON file
+and by specifying parameters to overwrite those in the JSON.
+The JSON file should have an attribute called binMatrixList_names, which indicates the conditions to be compared.
+The data is taken from the RDS cache of aggregated binmatrices at \code{path_to_binMatrixList}.
 }

@@ -1,6 +1,6 @@
 Package: metageneR
 Title: Flexible, reproducible, and statistically powered metagene profiling in R
-Version: 0.9.1
+Version: 1.0.0
 Authors@R: c(
     person("Katharina", "Reinisch", email = "reinisch@bio.ifi.lmu.de", role = c("aut", "cre")),
     person("Tolga", "Tabanli", email = "tolgatabanli@gmail.com", role = c("aut")),
@@ -17,7 +17,9 @@ Suggests:
     ComplexHeatmap,
     circlize,
     fastcluster,
-    parallelDist
+    parallelDist, 
+    withr, 
+    GenomicRanges
 Imports:
     rtracklayer,
     processx,
@@ -33,8 +35,10 @@ Imports:
     stats, 
     graphics, 
     grDevices, 
-    utils
+    utils, 
+    codetools
 Config/testthat/edition: 3
 VignetteBuilder: knitr
 Config/roxygen2/version: 8.0.0
 RoxygenNote: 7.3.2
+Depends: R (>= 3.5.0)

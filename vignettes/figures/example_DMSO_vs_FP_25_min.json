@@ -10,9 +10,9 @@
   "title": "example",
   "normByShapeSum": false,
   "normByShapeMax": false,
-  "aggregateFun": ["function (x, ...) ", "UseMethod(\"mean\")"],
+  "aggregateFun": "mean",
   "performWilcoxTest": true,
-  "wilcoxTestPVTransformFUN": ["function (x) ", "defaultPvalueColorTransformer(x, pvThresholds = pvThresholdsVec)"],
-  "filename": "example_DMSO_vs_FP_25_min",
+  "pvThresholdsVec": [0.05, 0.001, 1e-05],
+  "file_tag": "example_DMSO_vs_FP_25_min",
   "binMatrixList_names": ["DMSO", "FP 25 min"]
 }

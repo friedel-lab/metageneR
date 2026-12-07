@@ -2,13 +2,13 @@
 % Please edit documentation in R/plotting.R
 \name{plot_metagene_experiment}
 \alias{plot_metagene_experiment}
-\title{Pairwise and all}
+\title{Metagene plot for all conditions + optionally pairwise comparisons}
 \usage{
 plot_metagene_experiment(
   plot_dir,
-  plot_prefix,
+  file_tag,
   run_dir = NULL,
-  title = plot_prefix,
+  title = file_tag,
   metagene_data = NULL,
   condition_mapper = NULL,
   aggr_rep_FUN = mean,
@@ -23,19 +23,22 @@ plot_metagene_experiment(
   plot_pairs = NULL,
   upstream_bp = NULL,
   downstream_bp = NULL,
-  cov_files_to_ignore = ".norm.coverage.csv",
+  cov_files_to_ignore = ".norm.coverage.tsv",
+  normByLibSize = TRUE,
   normByShapeSum = FALSE,
   normByShapeMax = FALSE,
   aggregateFun = mean,
-  ...
+  pvThresholdsVec = c(0.05, 10^-3, 10^-5),
+  ...,
+  plot_prefix = NULL
 )
 }
 \arguments{
 \item{plot_dir}{Where to save PDF outputs of plotting}
 
-\item{plot_prefix}{Is simply a user-given label for the annotation used for binning.
-It is not a file path. Appends to the file name (<plot_prefix>\emph{\if{html}{\out{<comparisons>}}.pdf for single comparisons, all}<plot_prefix>.pdf for all samples in one plot).
-If a named vector, the name is used for the title!}
+\item{file_tag}{A character string used as an identifier for the output.
+Appends to the file name: \verb{metagene_<file_tag>_<comparisons>.pdf} for single comparisons, \verb{metagene_all_<file_tag>.pdf} for all samples in one plot plus a .json for each pdf.
+This is also the default \code{title}}
 
 \item{run_dir}{The run folder where binning took place.
 The folder should have a 'config.json' file where the parameters for bin_genome live.
@@ -43,11 +46,14 @@ Default place for coverage files is 'out/' but if it does not exist, the functio
 
 \item{title}{A character string for the title of the plot.}
 
-\item{metagene_data}{Output of \code{\link{load_metagene_data}}. Alternative to \code{run_dir}.}
+\item{metagene_data}{Output of \code{\link{load_metagene_data}}. Alternative to \code{run_dir}.
+When provided, \code{condition_mapper}, \code{aggr_rep_FUN}, \code{ids_to_subset},
+\code{gsub_name}, \code{overwrite_rds_objects}, \code{cov_files_to_ignore} and
+\code{normByLibSize} are ignored; set them in \code{load_metagene_data()} instead.}
 
 \item{condition_mapper}{A data frame with columns "grep_name", "display_name", "color" (optional) and "linetype" (optional)
 Used to match conditions with line colors, line types, and names to display in the legend.
-If \code{NULL} (default), conditions are auto-detected either from an existing RDS or coverage (.sum.csv) files of the run folder,
+If \code{NULL} (default), conditions are auto-detected either from an existing RDS or coverage (.sum.tsv) files of the run folder,
 and default colors are assigned automatically.
 This can also be used to specify a subset of conditions to plot. See details.}
 
@@ -65,11 +71,9 @@ If the specified value does not evenly divide the bins, the closest integer that
 
 \item{gsub_name}{A character string to remove from the filename after parsing. Use for cleaner names in the plot.}
 
-\item{threads}{Number of threads to use in pairwise plotting.
-Usage makes sense if multiple pairs are plotted, e.g. nrow(condition_mapper) > 1,
-and cores are available, e.g. if detectCores() >= threads or
-upstream threading has not used them up. Since this utilizes mclapply from
-package parallel, this option should be used careful with nested parallelization.}
+\item{threads}{Number of threads to use for data loading from \code{run_dir} and for pairwise plotting.
+Beware of memory as each thread may hold its own copy of the data!
+Not supported in RStudio, run sequentially there.}
 
 \item{overwrite_rds_objects}{Logical. Should the cached RDS object be overwritten?
 If \code{FALSE}, the RDS objects are read, if they exist, to collect the binMatrix objects
@@ -88,32 +92,39 @@ If \code{NULL} (default), the full upstream/downstream length from the binning c
 Ignored if \code{fixedLabelsStart} and \code{fixedLabelsEnd} are provided, respectively.}
 
 \item{cov_files_to_ignore}{A regex string passed to \code{grep(..., invert = TRUE)} to exclude matching coverage files from being read.
-Default is \code{".norm.coverage.csv"} to skip normalized coverage files when raw and normalized files coexist in the coverage folder.
-Set to \code{NULL} to disable filtering.
-When provided, \code{condition_mapper}, \code{aggr_rep_FUN}, \code{ids_to_subset},
-\code{gsub_name}, \code{threads}, \code{overwrite_rds_objects}, and
-\code{cov_files_to_ignore} are ignored.}
+Default is \code{".norm.coverage.tsv"} to skip normalized coverage files when raw and normalized files coexist in the coverage folder.
+Set to \code{NULL} to disable filtering.}
+
+\item{normByLibSize}{Logical. Normalize each replicate by its library size when loading from \code{run_dir}, see \code{\link{load_metagene_data}}.
+Set to FALSE for bedgraphs that are already scaled (e.g. by spike-in factors). Is ignored when using \code{metagene_data}.
+Default \code{TRUE}.}
 
 \item{normByShapeSum}{Logical. Normalize by shape sum (intensity). Default \code{FALSE}.}
 
 \item{normByShapeMax}{Logical. Normalize by shape max. Default \code{FALSE}.}
 
-\item{aggregateFun}{Function to aggregate across features per bin. Default \code{mean}.
-The y-axis label is derived automatically for \code{mean} and \code{median}, for any other function a generic label is used. PAss \code{ylab} to set a custom label.}
+\item{aggregateFun}{Function to aggregate each bin across features. Default \code{mean}.
+Pass \code{mean}, \code{median} or your own function, e.g. \code{function(x) mean(x, trim = 0.1)}. The name in quotes works, too.
+The y-axis label is derived automatically for \code{mean} and \code{median}, for any other function a generic label is used. Pass \code{ylab} to set a custom label.
+See \code{\link{plot_metagene_from_json}} for which methods can be restored in the JSON.}
+
+\item{pvThresholdsVec}{Numeric vector of p-value thresholds for colors of the wilcoxon strip (for 2 conditions only)}
 
 \item{...}{Further arguments for plotting.
 Call \code{args_for_metagene_plot()} to see the options.}
+
+\item{plot_prefix}{Deprecated, use \code{file_tag}.}
 }
 \value{
 No return value. Creates plots in the \code{plot_dir}.
 }
 \description{
-Plots all pairwise comparisons and one with all conditions.
-Exploits multithreading from package parallel using mclapply on pairs generated.
-binMatrix objects in the coverage folder in run_dir are aggregated
-using aggregate_FUN (default: mean) and saved as rds objects in a directory
-called 'aggregated_binmatrices' as a cache for further calls of the same function
-with same run_dir, annotation and aggregate function.
+Generates a metagene plot with all conditions and optionally pairwise metagene plots if \code{plot_pairs} is set to all/specific pairs.
+Plotting pairs is parallelized with multithreading via \code{threads} (not supported in RStudio).
+Loading the data from \code{run_dir} triggers aggregation of replicates with \code{aggr_rep_FUN}, the results are cached in
+run_dir as \verb{matrix_aggr_with_<function>.Rds} (optionally \verb{_nolibnorm.Rds} with normByLibSize = FALSE).
+Subsequent calls use this Rds object rather than reaggregating, which can be achieved with \code{overwrite_rds_objects = TRUE}-
+If \code{ids_to_subset} or \code{gsub_name} is set, nothing is cached.
 }
 \details{
 The function relies on the structure of the run directory and the config file to understand where the coverage files are and how to plot.
@@ -125,7 +136,7 @@ The names of this list correspond to the \code{display_name} in the \code{condit
 Subsetting is done by the display name using an exact match (no grep or regex), to avoid susbtring matches and allow for use of special characters.
 
 condition_mapper is automatically generated if not provided by the user.
-For this purpose, the basename of \code{.sum.csv} files in the coverage folder are used to extract the unique condition names.
+For this purpose, the basename of \code{.sum.tsv} files in the coverage folder are used to extract the unique condition names.
 
 Both at the annotation step and the binning step, upstream and downstream regions are defined:
 \verb{upstream,downstream} parameters in \code{make_windows()} and fixedBinSize parameters in \code{bin_genome()}.

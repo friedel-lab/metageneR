@@ -31,3 +31,6 @@ data-raw/
 
 # Logs
 *.log
+
+# server backup
+.last.backup

@@ -4,15 +4,15 @@ main_folder <- system.file("extdata", "example_input", package = "metageneR")
 inputDir <- file.path(main_folder, "bedgraphs")
 inputDirUnstranded <- file.path(main_folder, "bedgraphs_unstranded")
 annotation <- file.path(main_folder, "annotation.bed")
-outDir <- file.path(tempdir(), "bin_genome_smoke")
-refDir <- "out_ref/bin_genome_smoke"
+outDir <- file.path(tempdir(), "smoke")
+refDir <- "out_ref/smoke"
 
 # redirecting cache to a tmp dir 
 # validate_seqnames writes to cache and tests would leave a trace :(
 withr::local_envvar(R_USER_CACHE_DIR = file.path(tempdir(), "cache"), .local_envir = teardown_env())
 
 make_tmp <- function(label) {
-  d <- file.path(tempdir(), paste0("bin_genome_smoke_", label))
+  d <- file.path(tempdir(), paste0("smoke_", label))
   dir.create(d, showWarnings = FALSE, recursive = TRUE)
   d
 }
@@ -35,19 +35,38 @@ generic_binGenome <- function(input_dir, strand = 1, output_dir = tempfile("out_
                               tmpDir = make_tmp(label), ...)) # set tmpDir to avoid java writing to system default
 }
 
-generate_fake_files <- function(files, chrName = "chr15"){
+generate_fake_files <- function(files, chrName = "chr15", otherLines = NULL){
   curdir <- tempfile("fake_input_")
   dir.create(curdir)
   for(f in files) {
-    writeLines(paste0(chrName, "\t0\t10\t2"), file.path(curdir, f))
+    if(!is.null(otherLines)) {
+      writeLines(otherLines, file.path(curdir, f))
+    } else {
+      writeLines(paste0(chrName, "\t0\t10\t2"), file.path(curdir, f))
+    }
+    
   }
   return(curdir)
 }
 
-generate_fake_bedgraph <- function(chrName = "chr15"){
+generate_fake_bedgraph <- function(chrName = "chr15", otherLines = NULL){
   file <- tempfile(chrName, fileext = ".bedgraph")
-  write(paste0(chrName, "\t0\t10\t2"), file)
+  if(!is.null(otherLines)) {
+    write(otherLines, file)
+  } else {
+    write(paste0(chrName, "\t0\t10\t2"), file)
+  }
   return(file)
+}
+
+generate_fake_bigwig <- function(scores, chrName = "chr1", fileName = "sample.bw") {
+  curdir <- tempfile("fake_bw_")
+  dir.create(curdir)
+  starts <- (seq_along(scores) - 1) * 10 + 1
+  gr <- GenomicRanges::GRanges(paste0(chrName, ":", starts, "-", starts + 9), score = scores,
+                               seqlengths = setNames(1000, chrName))
+  rtracklayer::export.bw(gr, file.path(curdir, fileName))
+  return(curdir)
 }
 
 # tests overview
@@ -88,7 +107,7 @@ test_that("args (strand, strand_pattern, grep_pattern) are validated", {
   expect_error(generic_binGenome(inputDir, strand = "cat"), "argument for strand") # "1" would work
   expect_no_error(generic_binGenome(inputDir, strand = "1"))
   expect_error(generic_binGenome(inputDir, strand_pattern = "pos"), "format for strand_pattern")
-  expect_error(generic_binGenome(inputDir, grep_pattern = "catsAndDogs"), "files found in")
+  expect_error(generic_binGenome(inputDir, grep_pattern = "catsAndDogs"), "No bedgraph files")
   expect_error(generic_binGenome(inputDir, grep_pattern = "pos"), "files match 'neg'")
 })
 
@@ -97,7 +116,7 @@ test_that("existing output_dir generates warning when overwriting", {
   out <- tempfile("out_")
   dir.create(out)
   expect_warning(
-    expect_error(generic_binGenome(input_dir = inputDir, output_dir = out, grep_pattern = "catsAndDogs"), "files found"), 
+    expect_error(generic_binGenome(input_dir = inputDir, output_dir = out, grep_pattern = "catsAndDogs"), "No bedgraph files"), 
     "Overwriting the output directory")
 })
 
@@ -108,7 +127,7 @@ test_that("existing output_dir generates warning when overwriting", {
 test_that("bin_genome with strand = 1 (regular stranded) AND config is written, output_dir is returned", {
   outDirStrand1 <- paste0(outDir, "_strand1")
   expect_equal(generic_binGenome(inputDir, strand = 1, output_dir = outDirStrand1, label = "strand1"), outDirStrand1)
-  compare_dirs("out_ref/bin_genome_smoke_strand1", outDirStrand1)
+  compare_dirs("out_ref/smoke_strand1", outDirStrand1)
   
   corr_conf <- jsonlite::read_json(file.path(outDirStrand1, "config.json"))$bin_genome
   expect_equal(corr_conf$strand, 1)
@@ -131,7 +150,7 @@ test_that("bin_genome with strand = -1 (reverse-stranded)", {
 test_that("bin_genome with strand = 0 (unstranded", {
   outDirStrand0 <- paste0(outDir, "_strand0")
   expect_no_error(generic_binGenome(inputDirUnstranded, strand = 0, output_dir = outDirStrand0, label = "strand0"))
-  compare_dirs("out_ref/bin_genome_smoke_strand0", outDirStrand0)
+  compare_dirs("out_ref/smoke_strand0", outDirStrand0)
 })
 
 test_that("strandedness and filenames do not collide", {
@@ -149,12 +168,18 @@ test_that(".bedgraph filter works", {
   file.create(file.path(extended_inputDir, c("someTrash.txt", "jonkers_DMSO_pos.bedgraph.gz")))
   outDirExt <- paste0(outDir, "_extended")
   expect_no_error(generic_binGenome(extended_inputDir, strand = 1, output_dir = outDirExt, label = "ext"))
-  compare_dirs("out_ref/bin_genome_smoke_strand1", outDirExt)
+  compare_dirs("out_ref/smoke_strand1", outDirExt)
 })
 test_that(".gz and uncompressed side by side", {
   expect_error(generic_binGenome(generate_fake_files(c("s1_pos.bedgraph.gz", "s1_neg.bedgraph")), label = "missing_partner"), 
                "uncompressed counterpart")
   expect_no_error(generic_binGenome(generate_fake_files(c("s1_pos.bedgraph.gz", "s1_pos.bedgraph", "s1_neg.bedgraph")), label = "both_present"))
+})
+
+test_that(".bigwigs are processed, too", {
+  expect_no_error(generic_binGenome(generate_fake_bigwig(c(3, 4, 10)), strand = 0))
+  expect_error(generic_binGenome(generate_fake_bigwig(c(-3, 7)), strand = 0), 
+               "contains negative values")
 })
 
 ################################################################################
@@ -196,6 +221,13 @@ test_that("validate_seqnames does not produce false positives", {
   logger_obj <- loggerValiSeq()
   validate_seqnames(testing_anno, c(generate_fake_bedgraph("chr1")), logger_obj$log)
   expect_false(any(grepl("Missing", logger_obj$lines)))
+})
+
+test_that("validate_seqnames errors on mixed/negative scores column", {
+  logger_obj <- loggerValiSeq()
+  expect_error(validate_seqnames(testing_anno, c(generate_fake_bedgraph(chrName = "chr1", otherLines = c("chr1\t0\t10\t-2"))), logger_obj$log), 
+  "coverage must not be negative")
+  
 })
 
 

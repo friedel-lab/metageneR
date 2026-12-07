@@ -1,22 +1,39 @@
 # changelog kathis fixes
 # 26/09/10: plotMergedShape add ylab, remove kmeans stuff 
 # 26/07/30: plotGroup function, added shapeLineType <- rep_len(shapeLineType, n) to prevent warnings with multiple conditions
-# 26/08/12 removed writeGRangesToBed, writeGRangesToSaf, readGRangesFromBed
-# 26/08/14 ensure replicate/gene pairing in groupMatrices and wilcx test strips
+# 26/08/12: removed writeGRangesToBed, writeGRangesToSaf, readGRangesFromBed
+# 26/08/14: ensure replicate/gene pairing in groupMatrices and wilcx test strips
+# 26/10/22: issues with normByLibSizeFun/normLibsize - often leftovers, not even used. 
+#           make lib size normalization optional (eg for spike in experiments) / remove where necessary
+#           + rename normLibSize to targetLibsize to prevent confusion
+# 26/10/27: adjust smooth description, ylab based on aggregation method
+# 26/10/29: readBinTable: add check that nr rows > 0
+# 26/11/05: rmeoved plain documentation comment from plotGroup to prevent diverging versions
+# 26/12/07: add documentation for binMatrix class
 
 ################################################################################
 ####### functions to process gene bin tables created by genomeBinner.jar #######
 ################################################################################
 # class definition with functions: 'binMatrix'
 
+#' binMatrix class
+#'
+#' Holds one binned coverage table. Objects are created by [load_metagene_data()]
+#' and are not meant to be built by hand.
+#'
+#' @slot cov Matrix of coverage values, one row per feature and one column per bin.
+#' @slot libsize Numeric, library size of the sample.
+#' @slot binLength Vector of bin lengths.
+#' @slot attributes List of internal flags (e.g. which normalizations were applied).
+#' @keywords internal
 #' @exportClass binMatrix
 binMatrixConstructor <- setClass("binMatrix", slots = c(cov="matrix", libsize="numeric", binLength="vector", attributes="list"))
 setGeneric("getAttribute", function(matrix, name) standardGeneric("getAttribute"))
-setGeneric("normByLibSizeFun", function(matrix, ...) standardGeneric("normByLibSizeFun")) # normLibsize is optional
+setGeneric("normByLibSizeFun", function(matrix, ...) standardGeneric("normByLibSizeFun")) # targetLibsize is optional
 setGeneric("normByBinlengthFun", function(matrix) standardGeneric("normByBinlengthFun"))
 setGeneric("normByShapeSumFun", function(matrix) standardGeneric("normByShapeSumFun"))
 setGeneric("normByShapeMaxFun", function(matrix) standardGeneric("normByShapeMaxFun"))
-setGeneric("getSummedShape", function(matrix, ...) standardGeneric("getSummedShape")) # normByLibSize, normByBinlength, normLibsize is optional
+setGeneric("getSummedShape", function(matrix, ...) standardGeneric("getSummedShape")) # normByShapeSum, normByShapeMax, aggregateFun is optional
 setGeneric("filterByIDs", function(data, filterIDs, ...) standardGeneric("filterByIDs")) # removeEndings is optional
 setGeneric("divideByIDLists", function(matrix, filterIDLists, ...) standardGeneric("divideByIDLists")) # removeEndings is optional
 setGeneric("shapeCount", function(matrix) standardGeneric("shapeCount"))
@@ -42,13 +59,13 @@ setMethod("getAttribute", signature("binMatrix", "character"), function(matrix, 
 })
 
 
-# norms the bin matrix by the library size stored in attribute 'norm.libsize' if not done yet
+# norms the bin matrix by the library size stored as 'libsize' slot if not done yet (see 'norm.libsize' for normalization done yes/no)
 # matrix: instance of binMatrix class
-# normLibsize: (optional) number of reads to which the matrix should be normed
-setMethod("normByLibSizeFun", signature("binMatrix"), function(matrix, ..., normLibsize = 10^9) {
+# targetLibsize: (optional) number of covered bases each sample is scaled to
+setMethod("normByLibSizeFun", signature("binMatrix"), function(matrix, ..., targetLibsize = 10^9) {
 	if(getAttribute(matrix, "norm.libsize") == FALSE) {
-		new <- matrix
- 		new@cov <- new@cov * (normLibsize / new@libsize)
+	  new <- matrix
+ 		new@cov <- new@cov * (targetLibsize / new@libsize)
 		new@attributes[["norm.libsize"]] <- TRUE
 		return(new)
 	}
@@ -99,27 +116,25 @@ setMethod("normByShapeMaxFun", signature("binMatrix"), function(matrix) {
 })
 
 # aggregates the data by columns (= multiple regions) in order to get a meta-shape
-# data is normalized in several steps in that order: 1) library size 2) bin length 3) intensity
-# if 3) is enabled and aggregate is 'mean': sum of bins of resulting meta-shapes is 1
+# data is normalized with binlength and optionally lib size when it is loaded. here only 
+# intensity normalization is applied (sum or max)
+# if normByShapeSum and aggregate is 'mean': sum of bins of resulting meta-shapes is 1
 # matrix: instance of binMatrix class
-# normLibsize: (optional) number of reads to which the matrix should be normed
-# normByLibSize: (optional) enables library size normalization
-# normByBinlength: (optional) enables bin length normalization
 # normByShapeSum: (optional) enables shape intensity normalization by sum of shape
 # aggregateFun: (optional) function that is used to aggregate data of one bin
 # normByShapeMax: (optional) enables shape intensity normalization by max of shape
-setMethod("getSummedShape", signature("binMatrix"), function(matrix, ..., normByLibSize = FALSE, normByBinlength = FALSE, normLibsize = 10^9, normByShapeSum = FALSE, normByFeatureCount = NULL, aggregateFun = mean, normByShapeMax = FALSE) {
+setMethod("getSummedShape", signature("binMatrix"), function(matrix, ..., normByShapeSum = FALSE, normByFeatureCount = NULL, aggregateFun = mean, normByShapeMax = FALSE) {
 	if(!is.null(normByFeatureCount)) {
 		stop(paste("[ERROR] Attribute 'normByFeatureCount' of function 'getSummedShape' is deprecated!", sep=""))
 	}
 	new <- matrix
 
-	if(normByLibSize == TRUE) {
-		new <- normByLibSizeFun(matrix, normLibsize = normLibsize)
-	}
-	if(normByBinlength == TRUE) {
-		new <- normByBinlengthFun(new)
-	}
+	# if(normByLibSize == TRUE) {
+	# 	new <- normByLibSizeFun(matrix, targetLibsize = targetLibsize)
+	# }
+	# if(normByBinlength == TRUE) {
+	# 	new <- normByBinlengthFun(new)
+	# }
 	if(normByShapeMax == TRUE) {
 		new <- normByShapeMaxFun(new)
 	}
@@ -194,24 +209,25 @@ setMethod("divideByIDLists", signature("binMatrix", "list"), function(matrix, fi
 })
 
 # aggregates more than one binMatrix instances to one using the FUN function
-# ensures, that samples are normed by lib size and bin length before function is applied
+# ensures, that samples are normed by bin length (and libsize if set) before function is applied
 # matrix: list of instance of binMatrix class
 # FUN: (optional) function to aggregate samples (default: median)
-# normLibsize: (optional) number of reads to which the matrix should be normed (default: 10^9)
-groupMatrices <- function(binMatrixList, FUN = median, normLibsize = 10^9) {
+# targetLibsize: (optional) number of covered bases to which the matrix should be normed (default: 10^9)
+# normByLibSize: (optional) normalizes each sample to its library size (default TRUE)
+groupMatrices <- function(binMatrixList, FUN = median, targetLibsize = 10^9, normByLibSize = TRUE) {
 	# ensure that all matrices are normed
 	normedList <- list()
 	i <- 1
 	for(mat in binMatrixList) {
 	  if(!identical(rownames(mat@cov), rownames(binMatrixList[[1]]@cov))) stop("replicate ", i, " has different rownames or row order than replicate 1, siltent mis-pairing of regions happening")
-		new <- normByLibSizeFun(mat, normLibsize = normLibsize)
+	  new <- if(normByLibSize) normByLibSizeFun(mat, targetLibsize = targetLibsize) else mat
 		new <- normByBinlengthFun(new)
 		normedList[[i]] <- new@cov
 		i <- i + 1
 	}
 	# group values
 	covData <- apply(simplify2array(normedList), c(1,2), FUN)
-	return(createGroupedMatrix(covData, binMatrixList[[1]]@binLength))
+	return(createGroupedMatrix(covData, binMatrixList[[1]]@binLength, normByLibSize))
 }
 
 # creates a object of class 'binMatrix' from a file written by genomeBinner.jar
@@ -235,6 +251,7 @@ readBinTable <- function(file, sumFile, ids_to_subset = NULL, removeEndings = FA
 
   # Read the file
   dt <- fread(file, sep = "\t", header = TRUE, colClasses = classes_vec)
+  if (nrow(dt) == 0) stop("[readBinTable] Bin table has no features: ", file) # introduced 26/10/29
   id_col <- names(dt)[1]
 
   # filter regions according to subset
@@ -266,9 +283,11 @@ readBinTable <- function(file, sumFile, ids_to_subset = NULL, removeEndings = FA
 # function to create a aggregated 'binMatrix' instance
 # cov: matrix containing the coverage of the shapes (and IDs as colnames)
 # bLength: vector containing the length of the bins
-createGroupedMatrix <- function(cov, bLength) {
+# normByLibSize: (optional) whether samples were normalized by librarysize before aggregation
+createGroupedMatrix <- function(cov, bLength, normByLibSize) {
 	# create the attributes
-	a <- list(file = NULL, "norm.libsize" = TRUE, "norm.binlength" = TRUE, "norm.sumShape" = FALSE, "merged" = TRUE, "norm.maxShape" = FALSE, "ratio" = FALSE)
+	a <- list(file = NULL, "norm.libsize" = normByLibSize, "norm.binlength" = TRUE, 
+	          "norm.sumShape" = FALSE, "merged" = TRUE, "norm.maxShape" = FALSE, "ratio" = FALSE)
 
 	obj <- binMatrixConstructor(cov = cov, libsize = 0, binLength = bLength, attributes = a)
 	return(obj)
@@ -316,7 +335,8 @@ modifyTitleForParse <- function(title, addSpace = FALSE) {
 # defaultColor: (optional) default color if pvalue is not smaller or equal than any threshold
 # pvThresholds: (optional) thresholds that are required to assign a specific color (p <= t)
 # colors: (optional) colors associated with the thresholds; must have the same length as pvThresholds
-defaultPvalueColorTransformer <- function(pvs, defaultColor = "lightgrey", pvThresholds = c(10^-3, 10^-10, 10^-15), colors = c("yellow", "orange", "red")) {
+defaultPvalueColorTransformer <- function(pvs, defaultColor = "lightgrey", pvThresholds = c(10^-3, 10^-10, 10^-15), 
+                                          colors = c("yellow", "orange", "red")) {
 	if(length(pvThresholds) != length(colors)) {
 		stop(paste("[ERROR] Number of pValue thresholds must be equal to number of colors. (", length(pvThresholds), " vs. ", length(colors), ")", sep=""))
 	}
@@ -329,69 +349,25 @@ defaultPvalueColorTransformer <- function(pvs, defaultColor = "lightgrey", pvThr
 	return(unlist(lapply(pvs, function(x, t) { names(t[min(t[x <= t]) == t]) }, pvThresholds)))
 }
 
-# creates a shape plot for a list of binMatrix instances (all shapes in one plot window)
-# binMatrixList: list of binMatrix instances for which the shapes should be plotted
-# labels: body labels of (scaled) X axis; assumes that labels are equally spaced over all bins and that first and last position is labeled;
-# title: (optional) title of the shape panel; default: ""
-# name: (optional) name added as prefix to the auto-generated Y-label; default: ""
-# smooth: (optional) use function to smooth the shapes (e.g. smooth()); default: NULL
-# showYLab: (optional) display Y label at the left side; default: TRUE
-# palette: (optional) colors used for the shapes in the same order as in binMatrixList; default: NULL
-# normByLibSize: (optional); see getSummedShape(...); default: TRUE
-# normByBinlength: (optional); see getSummedShape(...); default: TRUE
-# normLibsize: (optional); see getSummedShape(...); default: TRUE
-# normByShapeSum: (optional); see getSummedShape(...); default: TRUE
-# aggregateFun: (optional); see getSummedShape(...); default: mean
-# verticalLinesOnTicks: (optional) draw vertical lines at these x-tick positions; default: NULL
-# fixedLabelsStart: (optional) X labels for fixed-length start bins; see labels; default: NULL
-# fixedLabelsEnd: (optional) X labels for fixed-length end bins; see labels; default: NULL
-# fixedLabelsStartTotalBins: (optional) number of bins defined as fixed-length start bins; default: 0
-# fixedLabelsEndTotalBins: (optional) number of bins defined as fixed-length end bins; default: 0
-# legendNCol: (optional) number of columns in legend; default: 1
-# ylimScale: (optional) maximal y-value of all shapes is multiplied with that factor (e.g. allows zoom); default: 1
-# ylab: (optional) custom y-axis label; if not set it is determined based on the applied normalization; default: NULL
-# showXLab: (optional) show or hide labels on x-axis tick marks; default: TRUE
-# showLegend: (optional) show or hide legend; default: TRUE
-# minYA: (optional) custom minimal y value; only in combination with maxYA; default: NULL
-# maxYA: (optional) custom maximal y value; only in combination with minYA; default: NULL
-# legendPos: (optional) position of the legend; parameter of legend(...); e.g. top, topright; default: "top"
-# performWilcoxTest: (optional) perform position-wise, paired wilcox-test and indicates corrected p-values with colors if two matrices are given; default: FALSE
-# wilcoxTestPVTransformFUN: (optional) function that transforms a list of pvalues into a list of colors
-# cexAxis: (optional) cex factor for axis; default: 1.3
-# cexLab: (optional) cex factor for axis labels; default: 1.2
-# cexTitle: (optional) cex factor for title; default: 1.6
-# shapeLineWidth: (optional) line width for the shapes; default: 1.75
-# ablineLineType: (optional) line type of vertical lines; default: 3
-# cexLegend: (optional) cex factor for legend labels; default: 1.5
-# legendInset: (optional) inset distance(s) from the margins as a fraction of the plot region when legend is placed by keyword; parameter of legend(...); default: .006
-# legendXIntersp: (optional) character interspacing factor for horizontal spacing of legend; parameter of legend(...); default: 0.8
-# legendYIntersp: (optional) character interspacing factor for vertical spacing of legend; parameter of legend(...); default: 1
-# cexLegendSymbol: (optional) cex factor for legend symbols; default: 2
-# legendSpacingBetween: : (optional) horizontal spacing between two legend items; default: 25
-# lineYlab: (optional) controls horizontal spacing of ylab; default: 3
-# lineTitle: (optional) controls vertical spacing of title; default: 1
-# numberOfYTicks: (optional) number of ticks on the y-axis; automatically determined by default; default: NULL
-# asIsYlab: (optional) if set to TRUE, ylab is taken as it is without modification; default: FALSE
-
 #' Create a shape plot for multiple binMatrix instances
 #'
 #' This function creates a shape plot for a list of \code{binMatrix} instances,
 #' displaying all shapes in a single plot window.
-#' All the parameters after `title` can be set in the dot arguments of `plot_metagene_experiment()`.
+#' All the parameters after `title` can be set in the dot arguments of `plot_metagene_experiment()`, except
+#' `palette` and `shapeLineType` (columns `color` and `linetype` of the `condition_mapper`),
+#' `wilcoxTestPVTransformFUN` (set via `pvThresholdsVec`) and the `...TotalBins` arguments (read from the config).
 #'
 #' @param binMatrixList List of \code{binMatrix} instances for which the shapes should be plotted.
 #' @param labels Body labels of the (scaled) X axis; assumes that labels are equally spaced
 #'   over all bins and that the first and last positions are labeled.
 #' @param title (optional) Title of the shape panel. Default: \code{""}.
 #' @param name (optional) Name added as prefix to the auto-generated Y-label. Default: \code{""}.
-#' @param smooth (optional) Function to smooth the shapes (e.g. \code{smooth()}). Default: \code{NULL}.
+#' @param smooth (optional) Function applied to each curve to smooth the shapes (e.g. \code{smooth()}). Default: \code{NULL}.
 #' @param showYLab (optional) Display Y label on the left side. Default: \code{TRUE}.
 #' @param palette (optional) Colors used for the shapes in the same order as in \code{binMatrixList}.
 #' Default: \code{grDevices::rainbow(length(binMatrixList))}.
-#' @param normByLibSize (optional) Should the coverage be normalized by library size? Default: \code{TRUE}.
-#' @param normByBinlength (optional) Should the coverage be normalized by bin length? Default: \code{TRUE}.
-#' @param normLibsize (optional) Library size to normalize with. Default: 10^9.
 #' @param normByShapeSum (optional) Should the coverage be normalized by the sum of the shape? Default: \code{FALSE}.
+#' @param normByShapeMax (optional) Should the coverage be normalized by the maximum? Default: \code{FALSE}.
 #' @param aggregateFun (optional) Function used to aggregate data of a bin. Default: \code{mean}.
 #' @param verticalLinesOnTicks (optional) An integer vector. Draw vertical lines at these x-tick positions; default: \code{NULL}.
 #' @param fixedLabelsStart (optional) X labels for fixed-length start bins; see \code{labels}. Default: \code{NULL}.
@@ -403,8 +379,8 @@ defaultPvalueColorTransformer <- function(pvs, defaultColor = "lightgrey", pvThr
 #' @param ylab (optional) Custom y-axis label; if not set, it is determined by the applied normalization. Default: \code{NULL}.
 #' @param showXLab (optional) Show or hide labels on x-axis tick marks. Default: \code{TRUE}.
 #' @param showLegend (optional) Show or hide legend. Default: \code{TRUE}.
-#' @param minYA (optional) Custom minimal y value (only with \code{maxYA}). Default: \code{NULL}.
-#' @param maxYA (optional) Custom maximal y value (only with \code{minYA}). Default: \code{NULL}.
+#' @param minYA,maxYA (optional) Custom y range, only used when both are set. \code{plot_metagene_experiment()} sets
+#'   \code{minYA = 0}, so \code{maxYA} alone is enough there.Default: \code{NULL}.
 #' @param legendPos (optional) Position of the legend; parameter of \code{legend(...)} (e.g. \code{"top"}, \code{"topright"}). Default: \code{"top"}.
 #' @param performWilcoxTest (optional) Perform position-wise paired Wilcoxon test and indicate corrected p-values with colors if two matrices are given. Default: \code{FALSE}.
 #' @param wilcoxTestPVTransformFUN (optional) Function that transforms a list of p-values into a list of colors.
@@ -423,38 +399,42 @@ defaultPvalueColorTransformer <- function(pvs, defaultColor = "lightgrey", pvThr
 #' @param ablineLineType (optional) Line type for vertical lines. 0: blank, 1: solid, 2: dashed, 3: dotted, 4: dotdash, 5: longdash, 6: twodash. Default: \code{3}.
 #' @param cexLegend (optional) Scaling factor for legend labels. Default: \code{2}.
 #' @param legendInset (optional) Inset distance(s) from margins as a fraction of the plot region when legend is placed by keyword; parameter of \code{legend(...)}. Default: \code{0.006}.
-#' @param legendXIntersp (optional) Character interspacing factor for horizontal spacing of legend. Default: \code{0.6}.
-#' @param legendYIntersp (optional) Character interspacing factor for vertical spacing of legend. Default: \code{0.6}.
+#' @param legendXIntersp (optional) Character interspacing factor for horizontal spacing of legend. Default: \code{0.8}.
+#' @param legendYIntersp (optional) Character interspacing factor for vertical spacing of legend. Default: \code{1}.
 #' @param cexLegendSymbol (optional) Scaling factor for legend symbols. Default: \code{3}.
 #' @param legendSpacingBetween (optional) Horizontal spacing between legend items. Default: \code{20}.
 #' @param lineYlab (optional) Controls horizontal spacing of Y label. Default: \code{3}.
 #' @param lineTitle (optional) Controls vertical spacing of title. Default: \code{1}.
 #' @param numberOfYTicks (optional) Number of ticks on the Y-axis; automatically determined by default. Default: \code{NULL}.
 #' @param asIsYlab (optional) If \code{TRUE}, Y label is taken as-is without modification. Default: \code{FALSE}.
-#' @param normByShapeMax (optional) Should the coverage be normalized by the maximum?
 #' @param shapeLineType (optional) Vector of line types for the shapes. 0: blank, 1: solid, 2: dashed, 3: dotted, 4: dotdash, 5: longdash, 6: twodash. Default: \code{1}.)
 #'
 #' @return A plot is generated; no return value.
 #'
 #' @keywords internal
 plotGroup <- function(binMatrixList, labels, title = "", name = "", smooth = NULL, showYLab = TRUE, palette = grDevices::rainbow(length(binMatrixList)), 
-                      normByLibSize = TRUE, normByBinlength = TRUE, normLibsize = 10^9, normByShapeSum = FALSE, normByShapeMax = FALSE, aggregateFun = mean, 
+                      normByShapeSum = FALSE, normByShapeMax = FALSE, aggregateFun = mean, 
                       verticalLinesOnTicks = NULL, fixedLabelsStart = NULL, fixedLabelsEnd = NULL, fixedLabelsStartTotalBins = 0, fixedLabelsEndTotalBins = 0, 
                       legendNCol = 1, ylimScale = 1, ylab = NULL, showXLab = TRUE, showLegend = TRUE, minYA = NULL, maxYA = NULL, legendPos = "top", 
                       performWilcoxTest = FALSE, wilcoxTestPVTransformFUN = defaultPvalueColorTransformer, cexAxis=1.3, cexLab = 1.4, cexTitle=1.6, shapeLineWidth=1.75, ablineLineType=3, cexLegend = 2, legendInset=.006, legendXIntersp=0.8, legendYIntersp = 1, cexLegendSymbol = 3, legendSpacingBetween = 20, lineYlab = 3, lineTitle = 1, numberOfYTicks = NULL, asIsYlab = FALSE, shapeLineType = 1) {
   message("[plotGroup] Using package-internal plotting module...")
 	n <- length(binMatrixList) # get number of shapes to plot
 	shapeLineType <- rep_len(shapeLineType, n) # bug fix by kathi
+	if(isTRUE(getAttribute(binMatrixList[[1]], "merged"))) {
+	  # adjust labels if matrix was normed by libSize or not - normalization happens at loading, not here
+	  normByLibSize <- isTRUE(getAttribute(binMatrixList[[1]], "norm.libsize")) 
+	} 
 	
 	# get automatic y-label if none is set
 	if(!asIsYlab) {
 		if(is.null(ylab)) {
 			if(showYLab) {
-				normByFeatureCount <- identical(aggregateFun, mean)
-				aggregatePrefix <- ifelse(normByFeatureCount, "mean ",  ifelse(identical(aggregateFun, median), "median ", "aggregated "))
+			  aggregate_name <- fun_name(aggregateFun)
+				normByFeatureCount <- identical(aggregate_name, "mean")
+				aggregatePrefix <- ifelse(normByFeatureCount, "mean ",  ifelse(identical(aggregate_name, "median"), "median ", "aggregated "))
 				ylab <- "coverage per bin"
-				if(normByBinlength) ylab <- "coverage per bp"
-				if(normByLibSize) ylab <- paste(ylab, " / library size * ", normLibsize, sep="")
+				if(isTRUE(getAttribute(binMatrixList[[1]], "norm.binlength"))) ylab <- "coverage per bp"
+				if(isTRUE(getAttribute(binMatrixList[[1]], "norm.libsize"))) ylab <- paste(ylab, " / library size * ", 10^9, sep="")
 				if(normByShapeMax) ylab <- "coverage relative to feature max"
 				if(normByShapeSum) ylab <- "relative coverage per feature"
 				#if(normByFeatureCount) ylab <- paste(ylab, " / # shapes", sep="")
@@ -464,7 +444,7 @@ plotGroup <- function(binMatrixList, labels, title = "", name = "", smooth = NUL
 				  }
 				ylab <- paste0(aggregatePrefix, ylab)
 				if(name != "") ylab <- paste(name, ylab, sep=" ")
-				if(aggregatePrefix == "aggregated") {
+				if(aggregatePrefix == "aggregated ") {
 					message("[plotGroup] Unknown <aggregateFun>, using generic x-axis label! Pass <ylab> to set your own.")
 				}
 			} else ylab <- ""
@@ -497,7 +477,7 @@ plotGroup <- function(binMatrixList, labels, title = "", name = "", smooth = NUL
 	for(i in 1:n) {
 		binMatrix <- binMatrixList[[i]]
 		# calculate the shape
-		meta <- getSummedShape(binMatrix, normByLibSize = normByLibSize, normByBinlength = normByBinlength, normLibsize = normLibsize, normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByShapeMax = normByShapeMax)
+		meta <- getSummedShape(binMatrix, normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByShapeMax = normByShapeMax)
 
 		# store the coverage and meta data of that shape
 		covStore[[i]] <- meta@attributes[["cov"]]
@@ -663,8 +643,6 @@ plotGroup <- function(binMatrixList, labels, title = "", name = "", smooth = NUL
 # oma: (optional) outer margin of layout; vector with 4 values (bottom, left, top, right)
 # numberOfYTicks: (optional) number of ticks on the y-axis; or positions of ticks; automatically determined by default; default: NULL
 # aggregateFun: (optional) function that is used to aggregate data of one bin; default: mean
-# normByLibSize: (optional); see getSummedShape(...); default: TRUE
-# normByBinlength: (optional); see getSummedShape(...); default: TRUE
 # normByShapeSum: (optional); see getSummedShape(...); default: TRUE
 # normByShapeMax: (optional); see getSummedShape(...); default: FALSE
 # normName: (optional); name of the norm data for the y-axis
@@ -678,10 +656,14 @@ plotMergedShape <- function(binMatrixList, interestLists, name = "", metaDataNor
                             cexAxis=1.3, cexLab=1.2, cexTitle=1.6, shapeLineWidth=1.75, ablineLineType=3, cexLegend=1.5, legendInset=.006, legendXIntersp=0.6, 
                             legendYIntersp = 0.6, cexLegendSymbol = 2, legendSpacingBetween = 25, mar = c(0.5,4.5,2.5,0.5), oma=c(5.25,0.25,0.25,0.25), lineYlab = 3, 
                             lineTitle = 1, numberOfYTicks = NULL, asIsYlab = FALSE, aggregateFun = mean, shapeLineType = 1,
-                            normByLibSize = TRUE, normByBinlength = TRUE, normByShapeSum = TRUE, normByShapeMax = FALSE, normName = NULL, applyAggregatedNorm = FALSE) {
+                            normByShapeSum = TRUE, normByShapeMax = FALSE, normName = NULL, applyAggregatedNorm = FALSE) {
 	minY <- 10^16
 	maxY <- -minY
 	nameOrg <- name
+	if(isTRUE(getAttribute(binMatrixList[[1]], "merged"))) {
+	  # adjust labels if matrix was normed by libSize or not - normalization happens at loading, not here
+	  normByLibSize <- isTRUE(getAttribute(binMatrixList[[1]], "norm.libsize")) 
+	} 
 
 	# convert gene list to transcript list
 	if(isListGeneList) {
@@ -776,8 +758,8 @@ plotMergedShape <- function(binMatrixList, interestLists, name = "", metaDataNor
 					data2Plot[[ii]]@cov <- ratio
 				} else {
 					# calculate meta shape for both matrices
-					meta_data2norm <- getSummedShape(data2norm, normByLibSize = FALSE, normByBinlength = normByBinlength, normByShapeSum = TRUE, aggregateFun = aggregateFun, normByShapeMax = FALSE)
-					meta_norm <- getSummedShape(norm, normByLibSize = FALSE, normByBinlength = normByBinlength, normByShapeSum = TRUE, aggregateFun = aggregateFun, normByShapeMax = FALSE)
+					meta_data2norm <- getSummedShape(data2norm, normByShapeSum = TRUE, aggregateFun = aggregateFun, normByShapeMax = FALSE)
+					meta_norm <- getSummedShape(norm, normByShapeSum = TRUE, aggregateFun = aggregateFun, normByShapeMax = FALSE)
 
 					# calculate the ratio between these shapes
 					ratio <- (meta_data2norm@attributes[["meta"]]) / (meta_norm@attributes[["meta"]])
@@ -788,7 +770,7 @@ plotMergedShape <- function(binMatrixList, interestLists, name = "", metaDataNor
 				data2Plot[[ii]]@attributes[["ratio"]] <- TRUE
 			}
 			# get the shape to plot
-			meta <- getSummedShape(data2Plot[[ii]], normByLibSize = normByLibSize, normByBinlength = normByBinlength, normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByShapeMax = normByShapeMax)
+			meta <- getSummedShape(data2Plot[[ii]], normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByShapeMax = normByShapeMax)
 
 			meta <- meta@attributes[["meta"]]
 
@@ -826,7 +808,7 @@ plotMergedShape <- function(binMatrixList, interestLists, name = "", metaDataNor
 		#this was original Michis, but most likely fixedLabelsStartTotalBins and fixedLabelsEndTotalBins were accidentally switched -> fixed below.
 		#plotGroup(data2Plot, bodyLabels, showXLab = showXLabPanel, showLegend = showLegendPanel, title = mainName, name = name, normByLibSize = normByLibSize, normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByBinlength = normByBinlength, smooth=smooth, fixedLabelsStart=fixedLabelsStart, fixedLabelsEnd=fixedLabelsEnd, fixedLabelsStartTotalBins=fixedLabelsEndTotalBins, fixedLabelsEndTotalBins=fixedLabelsStartTotalBins, verticalLinesOnTicks=verticalLinesOnTicks, legendNCol = legendNCol, showYLab = showYLabPanel, ylab = ylab, minYA = minY, maxYA = maxY, legendPos = legendPos, palette = palette, performWilcoxTest = performWilcoxTest, wilcoxTestPVTransformFUN = wilcoxTestPVTransformFUN, cexAxis=cexAxis, cexLab=cexLab, cexTitle=cexTitle, shapeLineWidth=shapeLineWidth, ablineLineType=ablineLineType, cexLegend=cexLegend, legendInset=legendInset, legendXIntersp=legendXIntersp, legendYIntersp=legendYIntersp, cexLegendSymbol = cexLegendSymbol, legendSpacingBetween = legendSpacingBetween, lineYlab = lineYlab, lineTitle = lineTitle, numberOfYTicks = numberOfYTicks, asIsYlab = asIsYlab, normByShapeMax = normByShapeMax)
 		plotGroup(data2Plot, bodyLabels, showXLab = showXLabPanel, showLegend = showLegendPanel, title = mainName, name = name, 
-		          normByLibSize = normByLibSize, normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByBinlength = normByBinlength, normByShapeMax = normByShapeMax,
+		          normByShapeSum = normByShapeSum, aggregateFun = aggregateFun, normByShapeMax = normByShapeMax,
 		          smooth=smooth, fixedLabelsStart=fixedLabelsStart, fixedLabelsEnd=fixedLabelsEnd, fixedLabelsStartTotalBins=fixedLabelsStartTotalBins, fixedLabelsEndTotalBins=fixedLabelsEndTotalBins, 
 		          verticalLinesOnTicks=verticalLinesOnTicks, legendNCol = legendNCol, showYLab = showYLabPanel, ylab = ylab, minYA = minY, maxYA = maxY, 
 		          legendPos = legendPos, palette = palette, performWilcoxTest = performWilcoxTest, wilcoxTestPVTransformFUN = wilcoxTestPVTransformFUN, 

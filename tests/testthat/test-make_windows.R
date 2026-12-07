@@ -11,10 +11,11 @@ read_annot <- function(file_path) {
   return(df)
 }
 
-# applied on actual
-defactorize <- function(df) {
-  df %>% dplyr::mutate(across(where(is.factor), as.character)) %>%
-    as.data.frame()
+# sort rows by name and renumber the row names (instead of dplyr::arrange(name))
+sort_by_name <- function(df) {
+  df <- df[order(df$name), ]
+  rownames(df) <- NULL
+  df
 }
 # ---
 
@@ -25,9 +26,9 @@ test_that("minimal arguments with gtf", {
   expect_equal(make_windows(input_file="data/example.bed",
                             upstream = 1000, downstream = 2000) %>%
                  defactorize() %>%
-                 dplyr::arrange(name),
+                 sort_by_name(),
                read_annot("out_ref/example_annotation_1000up_2000down.bed") %>%
-                 dplyr::arrange(name))
+                 sort_by_name())
 })
 
 test_that("filter wrt feature=\"gene\" biotype=\"lncRNA\"", {
@@ -66,10 +67,11 @@ test_that("with position=start", {
 })
 
 test_that("Writes successfully to the out file", {
+  out_file <- file.path(tempdir(), "testfile.bed")
   make_windows(example_gtf, # config of first test
                upstream = 1000, downstream=2000,
-               path_to_output = "out_test/testfile.bed")
-  expect_equal(read_annot("out_test/testfile.bed"),
+               path_to_output = out_file)
+  expect_equal(read_annot(out_file),
                read_annot("out_ref/minimal_gtf.bed"))
 })
 

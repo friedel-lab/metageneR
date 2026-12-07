@@ -1,2 +1,3 @@
-genomeBinner 1.1 - based on genomeBinner by Michael Kluge
-Changes: thread pool shutdown after annotation process, NFS-safe cleanup of tmpDir
+genomeBinner 1.2 - based on genomeBinner by Michael Kluge
+version 1.1 - Changes: thread pool shutdown after annotation process, NFS-safe cleanup of tmpDir
+version 1.2 - Changes: extend allowed extensions (bg accepted now), change output extension from .csv to .tsv to match the files, fix library size for decimal scores

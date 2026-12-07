@@ -1,0 +1,11 @@
+^metageneR\.Rproj$
+^\.Rproj\.user$
+^LICENSE\.md$
+^data-raw$
+^tests/testthat/out_test$
+^tests/testthat/out_plot$
+^inst/extdata/example_run/.*\.Rds$
+^vignettes/metageneR\.html$
+.*\.last\.backup$
+^.*\.Rcheck$
+^.*\.tar\.gz$

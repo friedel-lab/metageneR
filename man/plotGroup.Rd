@@ -12,9 +12,6 @@ plotGroup(
   smooth = NULL,
   showYLab = TRUE,
   palette = grDevices::rainbow(length(binMatrixList)),
-  normByLibSize = TRUE,
-  normByBinlength = TRUE,
-  normLibsize = 10^9,
   normByShapeSum = FALSE,
   normByShapeMax = FALSE,
   aggregateFun = mean,
@@ -61,22 +58,16 @@ over all bins and that the first and last positions are labeled.}
 
 \item{name}{(optional) Name added as prefix to the auto-generated Y-label. Default: \code{""}.}
 
-\item{smooth}{(optional) Function to smooth the shapes (e.g. \code{smooth()}). Default: \code{NULL}.}
+\item{smooth}{(optional) Function applied to each curve to smooth the shapes (e.g. \code{smooth()}). Default: \code{NULL}.}
 
 \item{showYLab}{(optional) Display Y label on the left side. Default: \code{TRUE}.}
 
 \item{palette}{(optional) Colors used for the shapes in the same order as in \code{binMatrixList}.
 Default: \code{grDevices::rainbow(length(binMatrixList))}.}
 
-\item{normByLibSize}{(optional) Should the coverage be normalized by library size? Default: \code{TRUE}.}
-
-\item{normByBinlength}{(optional) Should the coverage be normalized by bin length? Default: \code{TRUE}.}
-
-\item{normLibsize}{(optional) Library size to normalize with. Default: 10^9.}
-
 \item{normByShapeSum}{(optional) Should the coverage be normalized by the sum of the shape? Default: \code{FALSE}.}
 
-\item{normByShapeMax}{(optional) Should the coverage be normalized by the maximum?}
+\item{normByShapeMax}{(optional) Should the coverage be normalized by the maximum? Default: \code{FALSE}.}
 
 \item{aggregateFun}{(optional) Function used to aggregate data of a bin. Default: \code{mean}.}
 
@@ -100,9 +91,8 @@ Default: \code{grDevices::rainbow(length(binMatrixList))}.}
 
 \item{showLegend}{(optional) Show or hide legend. Default: \code{TRUE}.}
 
-\item{minYA}{(optional) Custom minimal y value (only with \code{maxYA}). Default: \code{NULL}.}
-
-\item{maxYA}{(optional) Custom maximal y value (only with \code{minYA}). Default: \code{NULL}.}
+\item{minYA, maxYA}{(optional) Custom y range, only used when both are set. \code{plot_metagene_experiment()} sets
+\code{minYA = 0}, so \code{maxYA} alone is enough there.Default: \code{NULL}.}
 
 \item{legendPos}{(optional) Position of the legend; parameter of \code{legend(...)} (e.g. \code{"top"}, \code{"topright"}). Default: \code{"top"}.}
 
@@ -132,9 +122,9 @@ Default is \code{defaultPvalueColorTransformer}, which is a function that assign
 
 \item{legendInset}{(optional) Inset distance(s) from margins as a fraction of the plot region when legend is placed by keyword; parameter of \code{legend(...)}. Default: \code{0.006}.}
 
-\item{legendXIntersp}{(optional) Character interspacing factor for horizontal spacing of legend. Default: \code{0.6}.}
+\item{legendXIntersp}{(optional) Character interspacing factor for horizontal spacing of legend. Default: \code{0.8}.}
 
-\item{legendYIntersp}{(optional) Character interspacing factor for vertical spacing of legend. Default: \code{0.6}.}
+\item{legendYIntersp}{(optional) Character interspacing factor for vertical spacing of legend. Default: \code{1}.}
 
 \item{cexLegendSymbol}{(optional) Scaling factor for legend symbols. Default: \code{3}.}
 
@@ -156,6 +146,8 @@ A plot is generated; no return value.
 \description{
 This function creates a shape plot for a list of \code{binMatrix} instances,
 displaying all shapes in a single plot window.
-All the parameters after \code{title} can be set in the dot arguments of \code{plot_metagene_experiment()}.
+All the parameters after \code{title} can be set in the dot arguments of \code{plot_metagene_experiment()}, except
+\code{palette} and \code{shapeLineType} (columns \code{color} and \code{linetype} of the \code{condition_mapper}),
+\code{wilcoxTestPVTransformFUN} (set via \code{pvThresholdsVec}) and the \code{...TotalBins} arguments (read from the config).
 }
 \keyword{internal}

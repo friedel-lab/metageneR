@@ -26,6 +26,7 @@ conversion_bg_overview <- function() {
     " bedgraph.gz                                  -> decompress_bedgraph_gz()",
     " bedgraph with track/browser/# header lines   -> strip_bedgraph_header()",
     " bedgraph with negative minus-strand values   -> abs_bedgraph()",
+    " bedgraph with both strands                   -> split by sign as shown in examples of abs_bedgraph()",
     "", 
     "Remember to set the path to bedtools/bigWigToBedGraph executables if necessary.",
     sep = "\n"
@@ -269,17 +270,25 @@ bed_to_bedgraph <- function(input_file, output_file = NULL) {
 }
 
 
-#' Converts negative score values in a BEDgraph file to their absolute values
+#' Converts negative bedgraph values positive
+#' 
+#' Apply to minus-strand bedgraphs to remove the sign, such that the file can be binned with \code{\link{bin_genome}()}.
+#' Only apply to bedgraphs where the minus sign indicates the minus strand (not e.g. on ratios or difference tracks)!! 
 #'
-#' @param input Path to a `.bedgraph` file.
+#' @param input Path to a `.bedgraph` file (any extension for bedgraph works).
 #' @param output_file Path for the output `.bedgraph` file.
 #'   If NULL, returns the result as a data.table.
 #'
 #' @details
-#' Requires a Unix shell with awk. 
-#' Only the fourth (score) column is modified. When `output_file` is given, the
-#' conversion is done with two streaming `awk` passes — no full file load into R
-#' memory. If no negative values are present the file is copied unchanged.
+#' Only the fourth (score) column is modified. 
+#' The whole file is read to memory so make sure you have the capacity for this.
+#' 
+#' A file with mixed positive and negative values stops with an error as pure conversion would mess with the background of your files.
+#' * A file holding both strands (plus strand positive, minus strand negative) has to
+#'   be split by sign first, see the examples. Rows with 0 carry no coverage and are dropped.
+#' * Ratio or difference tracks (e.g. log2 sample/input, ChIP minus input) are not
+#'   coverage: a negative value means "less than the control", and making it positive
+#'   would turn depletion into enrichment. These files cannot be used as coverage.
 #'
 #' @return If `output_file` is given, its path invisibly. Otherwise a data.table.
 #' @export
@@ -287,35 +296,47 @@ bed_to_bedgraph <- function(input_file, output_file = NULL) {
 #' @examples
 #' \dontrun{
 #'   abs_bedgraph("signal_neg.bedgraph", "signal_abs.bedgraph")
+#'
+#'   # a file with both strands: split by sign, then make the minus strand positive
+#'   bg <- data.table::fread("sample_both.bedgraph", header = FALSE)
+#'   data.table::fwrite(bg[V4 > 0], "sample_pos.bedgraph", sep = "\t", col.names = FALSE)
+#'   data.table::fwrite(bg[V4 < 0], "sample_neg.bedgraph", sep = "\t", col.names = FALSE)
+#'   abs_bedgraph("sample_neg.bedgraph", "sample_neg.bedgraph")
 #' }
 abs_bedgraph <- function(input, output_file = NULL) {
-  stopifnot(endsWith(input, ".bedgraph"))
-
-  if (!is.null(output_file)) {
-    output_file <- sub("\\.bedgraph$", "", output_file)
-    out <- paste0(output_file, ".bedgraph")
-    dir.create(dirname(out), showWarnings = FALSE, recursive = TRUE)
-    count_res <- processx::run("awk", c("$4 < 0 {c++} END{print c+0}", input))
-    neg_count <- as.integer(trimws(count_res$stdout))
-    if (neg_count == 0) {
-      message("[abs_bedgraph] No negative values in ", basename(input))
-      file.copy(input, out, overwrite = TRUE)
-    } else {
-      message("[abs_bedgraph] Converting ", neg_count, " negative value(s) to positive in ", basename(input))
-      processx::run("awk", c('BEGIN{OFS="\\t"} {if ($4 < 0) $4 = -$4; print}', input), stdout = out)
-    }
-    return(invisible(out))
-  }
-
+  if (!file.exists(input)) stop("[abs_bedgraph] File does not exist: ", input)
   dt <- data.table::fread(input, header = FALSE)
+  # check for format
+  if(ncol(dt) != 4 || !is.numeric(dt[[4]])) {
+    stop("[abs_bedgraph] ", basename(input), 
+         " is not a bedgraph. Expected 4 columns chr, start, end and numeric score column.")
+  }
+  # check for mixed values
+  scores <- dt[[4]]
+  if(any(scores > 0, na.rm = TRUE) && any(scores < 0, na.rm = TRUE)) {
+    stop("[abs_bedgraph] ", basename(input), " has positive and negative values. If it contains coverage from both strands, split the file by sign first.", 
+         " If the values are ratios or differences, this file can't be used for binning!")
+  } 
+
   neg_count <- sum(dt[[4]] < 0, na.rm = TRUE)
   if (neg_count == 0) {
     message("[abs_bedgraph] No negative values in ", basename(input))
   } else {
     message("[abs_bedgraph] Converting ", neg_count, " negative value(s) to positive in ", basename(input))
-    data.table::set(dt, j = 4L, value = abs(dt[[4]]))
+    data.table::set(dt, j = 4L, value = abs(scores))
   }
-  dt
+  
+  # generate output
+  if (is.null(output_file)) {
+    return(dt)
+  }
+  
+  output_file <- sub("\\.bedgraph$", "", output_file, ignore.case = TRUE)
+  out <- paste0(output_file, ".bedgraph")
+  dir.create(dirname(out), showWarnings = FALSE, recursive = TRUE)
+  data.table::fwrite(dt, out, sep = "\t", col.names = FALSE)
+  invisible(out)
+  
 }
 
 
@@ -350,10 +371,10 @@ decompress_bedgraph_gz <- function(input_dir, output_dir = NULL, grep_pattern = 
   }
   
   # Find .bedgraph.gz files
-  gz_files <- grep("\\.bedgraph\\.gz$", all_files, value = TRUE, ignore.case = TRUE)
+  gz_files <- grep("\\.(bedgraph|bg)\\.gz$", all_files, value = TRUE, ignore.case = TRUE)
   
   if (length(gz_files) == 0) {
-    message("No .bedgraph.gz files found.")
+    message("No .bedgraph.gz or .bg.gz files found.")
     return(invisible(character()))
   }
   

@@ -7,8 +7,8 @@
 filtering_impact(before, after, condition = NULL, aggregateFun = mean)
 }
 \arguments{
-\item{before, after}{Outputs of \code{\link{load_metagene_data}} holding the
-same condition before and after the processing step.}
+\item{before, after}{Outputs of \code{\link{load_metagene_data}} or single binMatrices
+holding the same condition before and after the processing step.}
 
 \item{condition}{Name of the condition to compare. May be omitted when both
 objects hold exactly one condition.}
@@ -16,11 +16,19 @@ objects hold exactly one condition.}
 \item{aggregateFun}{Function aggregating features per bin. Default \code{mean}.}
 }
 \value{
-A list with \code{summary} (comparison_type, feature counts,
-percent of features and of signal removed, maximum absolute percent
-change and its bin, number of zero-baseline bins) and \code{per_bin}
-(data.frame: \code{bin}, \code{curve_before}, \code{curve_after},
-\code{pct_change}, \code{curve_removed}).
+A list with
+\describe{
+\item{\code{summary}}{\code{comparison_type} (see above); \code{n_before}, \code{n_after}
+(number of features); \code{n_removed} and \code{percent_features_removed} (features of
+\code{before} missing from \code{after}); \code{percent_signal_removed} (their share of the
+total coverage of \code{before}, \code{"filtering"} only, otherwise \code{NA});
+\code{largest_percent_change} (signed percent change at the bin that changed most) and
+\code{largest_percent_change_atBin} (that bin).}
+\item{\code{per_bin}}{data.frame with \code{bin}, \code{curve_before}, \code{curve_after},
+\code{percent_changed} (\code{NA} in bins where \code{curve_before} is 0) and
+\code{curve_removed} (aggregated profile of the removed features, \code{"filtering"} only,
+otherwise \code{NA}).}
+}
 }
 \description{
 Diagnostic report for the before/after comparison of one sample: how
@@ -39,6 +47,7 @@ the removed-set profile and the share of signal removed.}
 \item{\code{"population_changed"}}{Feature sets differ beyond a subset
 relation (e.g. gene-level vs transcript-level annotation). Curve-level
 comparison only, since changes cannot be attributed to individual rows.}
+\item{\code{"identical"}}{Same features and values, nothing changed. Gives a warning.}
 }
 
 To compare the effect of a plotting normalization instead, call

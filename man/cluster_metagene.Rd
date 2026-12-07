@@ -13,16 +13,23 @@ cluster_metagene(
 )
 }
 \arguments{
-\item{binmat}{A single \code{binMatrix} or a named list of \code{binMatrix} objects as generated from \code{load_metagene_data()}}
+\item{binmat}{A single \code{binMatrix} or a named list of \code{binMatrix} objects
+as generated from \code{\link{load_metagene_data}()}}
 
 \item{k}{Number of clusters, a single integer >= 2}
 
 \item{conditions}{Character vector naming conditions of \code{binmat} that should be used. Default NULL}
 
 \item{normBy}{Normalization applied to the profile of each feature (across all conditions)
-\code{"sum"} default, profile sums to 1
-\code{"max"} divides the profile by its largest value
-\code{"none"} uses the coverage values (which are already normalized by binlength and lib size via load_metagene())}
+\describe{
+\item{\code{"sum"}}{default, profile sums to 1}
+\item{\code{"max"}}{divides the profile by its largest value}
+\item{\code{"none"}}{uses the coverage values (which are already normalized by binlength
+(and potentially/by default by lib size) via \code{\link{load_metagene_data}()})}
+}}
+
+\item{cluster_cores}{Number of threads for calculating the distance matrix (with \code{parallelDist::parDist()}).
+Default \code{1}.}
 }
 \value{
 A list with \code{$clusters}: named list with ID sets,
@@ -32,7 +39,8 @@ A list with \code{$clusters}: named list with ID sets,
 }
 \description{
 Groups features into \code{k} clusters by the shape of their coverage profile.
-Each profile is scaled to a sum of 1 with \code{normBy = "sum"} per default (like normByShapeSum = TRUE for plotting) or alternatively to the shape max or not at all (only normalization to sequencing depth and binlength at load_metagene()).
+Each profile is scaled to a sum of 1 with \code{normBy = "sum"} per default (like \code{normByShapeSum = TRUE} for plotting)
+or alternatively to the shape max or not at all (only normalization applied by \code{\link{load_metagene_data}()}).
 For several conditions given in a list of binMatrices, profiles are scaled together across conditions.
 That is, features with a similar coverage distribution across conditions end up in the same cluster regardless of the extent of their coverage.
 With \code{normBy  = "none"}, coverage values are used as is and strongly covered features separate from weakly covered.

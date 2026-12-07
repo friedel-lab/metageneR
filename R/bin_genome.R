@@ -18,37 +18,37 @@ set_binGenome_path <- function(path) {
 
 #' Quantify coverage for bins across annotated features
 #' 
-#' Runs the genomeBinner watchdog module base (jar is shipped with the package) 
-#' on every bedgraph in the `input_dir` (if matching the `grep_pattern`) and prints the binMatrices to `output_dir`.
-#' Prints the log of how many regions were too small for binning in each sample.
-#' If stranded, pos and neg are merged and and named after the file given as positive strand (minus/neg for strand -1).
+#' Runs the genomeBinner watchdog module base (jar is shipped with the package, set another path with \code{\link{set_binGenome_path}()}) 
+#' on every bedgraph in the `input_dir` (if matching the `grep_pattern`) and prints the binMatrices to `output_dir/out`.
 #'
-#' @param input_dir A character string of path to the folder containing bedgraph files.
-#' @param strand An integer in c(-1, 0, 1) to specify if and how the strandedness
+#' @param input_dir A character string, path to the folder containing bedgraph or bigwig files.
+#' @param strand An integer in c(-1, 0, 1), specify if and how the strandedness
 #' of coverage files should be considered.
 #' 0: no filter | 1: regular stranded | -1: reverse stranded.
-#' if `strand != 0`, it groups files by applying grep according to
-#' the `strand_pattern`.
-#' @param annotation A character string of path to annotation file in BED format.
-#' @param output_dir Output folder for binGenome.sh
-#' @param strand_pattern Identifiers for positive and negative strand to match
-#' in the names of bedgraph files, separated by '/'.
+#' if `strand != 0`, it groups files by applying grep according to the `strand_pattern`.
+#' @param annotation A character string, path to annotation file in BED format e.g. from \code{\link{make_windows}()}.
+#' @param output_dir A character string, output folder. Is created if missing, holds `config.json`, `log.txt` and the results in `out/`. 
+#'  If it already exists, you asked whether to overwrite it or receive a warning in non-interactive sessions.
+#' @param bins An integer, number of bins to bin the gene body.
+#' @param strand_pattern A character string, identifiers for positive and negative strand to match
+#' in the names of bedgraph files, separated by '/'. Matched literally.
 #' First element corresponds to positive and second to negative. Default is "pos/neg".
-#' @param bins Number of bins to bin the gene body.
-#' @param grep_pattern Filter for a grep pattern in files. perl is TRUE.
-#' @param fixedBinSizeUpstream,fixedBinSizeDownstream Specifies the parameters that will be
-#' used for binning the upstream or downstream regions, respectively. Format: "binsize:binnumber".
-#' @param bedgraphNames,annotationNames A character vector of names for bedgraph and annotation files.
-#' @param cores Number of threads to use. Default: max(1, parallel::detectCores() - 2)
-#' @param normalize Logical. If `TRUE`, an additional per-gene normalized version is written.
-#' @param tmpDir Path to a tmp directory. If NULL (default), java temp dir is used. Set a tempDir if the default is too small or not writable
+#' @param grep_pattern A character string, regex pattern (perl) to select bedgraphs by name.
+#' @param fixedBinSizeUpstream,fixedBinSizeDownstream A character string, format: "binsize:binnumber".
+#'  Specifies the regions up/downstream of the gene body for binning. Default `NULL`. 
+#' used for binning the upstream or downstream regions, respectively. 
+#' @param bedgraphNames,annotationNames A character string, names for the bedgraph and annotation files, comma-separated
+#' @param cores An integer, number of threads to use. Default: max(1, parallel::detectCores() - 2)
+#' @param normalize Logical. If `TRUE`, an additional per-gene normalized version is written. \code{\link{load_metagene_data}()} skips these by default.
+#' @param tmpDir A character string, path to a tmp directory. If NULL (default), java temp dir is used. Set a tempDir if the default is too small or not writable
 #'
 #' @returns Returns the `output_dir` invisibly.
 #'
 #' @details
-#' For binning, only files with .bedgraph extension in the `input_dir` are considered.
-#' The function filters the files by "\\.bedgraph$", hence grep_pattern does not have to include the extension.
-#' If your data does not have the correct format, consider one of our conversion methods.
+#' For binning, files with .bedgraph/.bg or .bigwig/.bw extension in the `input_dir` are considered.
+#' The function filters the files by a bedgraph/bigwig file ending, hence grep_pattern does not have to include the extension.
+#' If your data does not have the correct format, consider one of our conversion methods (\code{\link{conversion_bg_overview}()}).
+#' Bedgraphs with negative values can not be used for binning, see \code{\link{abs_bedgraph}()} for files with negative coverage values for the minus strand. 
 #'
 #' The `strand_pattern` is used literally, so user should not escape regex metacharacters.
 #' For example, by strand_pattern = "+/-", plus is matched literally without any problem.
@@ -59,9 +59,8 @@ set_binGenome_path <- function(path) {
 #' crash due to low space. This is why it might help to set `tmpDir` to a directory where there is more allowance.
 #'
 #' @export
-bin_genome <- function(input_dir, strand, annotation, output_dir,
-                       strand_pattern = "pos/neg",
-                       bins = NULL, grep_pattern = NULL,
+bin_genome <- function(input_dir, strand, annotation, output_dir, bins,
+                       strand_pattern = "pos/neg", grep_pattern = NULL,
                        fixedBinSizeUpstream = NULL, fixedBinSizeDownstream = NULL,
                        bedgraphNames = NULL, annotationNames = NULL,
                        cores = NULL, normalize = FALSE, tmpDir = NULL) {
@@ -81,7 +80,7 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
   if (!file.exists(annotation)) {
     stop("annotation file does not exist: ", annotation)
   }
-  if (is.null(bins)) {
+  if (missing(bins)) {
     stop("You must provide `bins`")
   }
   # 0: not stranded, 1: regular, -1: reverse stranded
@@ -128,19 +127,28 @@ bin_genome <- function(input_dir, strand, annotation, output_dir,
   # Process files: for each .gz file, check if uncompressed counterpart exists
   files <- character()
   for (f in all_files) {
-    if (grepl("\\.bedgraph\\.gz$", f, ignore.case = TRUE)) {
+    if (grepl("\\.(bedgraph|bg)\\.gz$", f, ignore.case = TRUE)) {
       base_name <- sub("\\.gz$", "", f, ignore.case = TRUE)
       if (!file.exists(file.path(input_dir, base_name))) {
         stop("Found .bedgraph.gz file '", f, "' but its uncompressed counterpart '", base_name,
              "' does not exist. Please decompress it first using decompress_bedgraph_gz() function.")
       }
-    } else if (grepl("\\.bedgraph$", f, ignore.case = TRUE)) {
+    } else if (grepl("\\.(bedgraph|bg|bw|bigwig)$", f, ignore.case = TRUE)) {
       files <- c(files, f)
     }
   }
+  
+  # error if both bedgraphs and bigwigs are present in a folder - which files should be used then?
+  base_names <- sub("\\.(bedgraph|bg|bw|bigwig)$", "", files, ignore.case = TRUE)
+  if (anyDuplicated(base_names)) {
+    dups <- unique(base_names[duplicated(base_names)])
+    stop("Multiple input files map to the same sample name: ", paste(files[base_names %in% dups], collapse = ", "),
+         ". Remove duplicates or rename the files.")
+  }
 
   if (length(files) == 0) {
-    stop("No .bedgraph files found in ", input_dir, ". Use methods from this package to convert your coverage files to .bedgraph format!")
+    stop("No bedgraph files (.bedgraph, .bg, .bigwig, .bw) found in ", input_dir, 
+         ". Use methods from this package to convert your coverage files to .bedgraph format!")
   }
 
   # ensure chr_name/seq_name in BED and BEDGRAPH is the same
@@ -249,10 +257,10 @@ too_small_warns_by_sample <- function(console_output, strand, strand_words) {
 
   for (line in log_lines) {
     # Start of a new file
-    if (grepl("^\\[INFO\\] started with.*\\.bedgraph'", line)) {
+    if (grepl("^\\[INFO\\] started with.*\\.(bedgraph|bg|bw|bigwig)'", line, ignore.case = TRUE)) {
       # Extract filename from path
-      path_match <- regmatches(line, regexpr("'[^']+\\.bedgraph'", line))
-      sample <- gsub(".*\\/|\\.bedgraph'", "", path_match)  # strip path and extension
+      path_match <- regmatches(line, regexpr("'[^']+\\.(bedgraph|bg|bw|bigwig)'", line, ignore.case = TRUE))
+      sample <- gsub(".*\\/|\\.(bedgraph|bg|bw|bigwig)'", "", path_match, ignore.case = TRUE)  # strip path and extension
       log_by_sample[[sample]] <- character()
     } else if (!is.null(sample)) { # Group the logs under current filename
       log_by_sample[[sample]] <- c(log_by_sample[[sample]], line)
@@ -299,6 +307,7 @@ seqname_count_overview <- function(validation_data, anno_seqnames) {
   paste(c(header, rows), collapse = "\n")
 }
 
+# checking seqnames and that the file does not contain negative coverage values
 validate_seqnames <- function(annotation, bedgraph_files, logger) {
   # cache for previously validated input combinations
   cache_dir <- tools::R_user_dir("metageneR", which = "cache")
@@ -322,7 +331,7 @@ validate_seqnames <- function(annotation, bedgraph_files, logger) {
     cached <- readRDS(cache_file)
 
     # Invalidate old cache format that lacks counts
-    if (!is.list(cached) || is.null(cached$version) || cached$version < 2L) {
+    if (!is.list(cached) || is.null(cached$version) || cached$version < 3L) {
       file.remove(cache_file)
     } else {
       logger("[validation seqnames] Skipping check, using cached results.")
@@ -350,12 +359,35 @@ validate_seqnames <- function(annotation, bedgraph_files, logger) {
   results_to_cache <- list()
 
   for (bedgraph in bedgraph_files) {
-    logger("[validation seqnames] Reading the first column of ", bedgraph)
-    bg_col1 <- data.table::fread(bedgraph, select = 1, colClasses = c("character"),
-                                 showProgress = FALSE)[[1]]
-    bg_first_col <- unique(bg_col1)
-    bg_counts    <- table(bg_col1)
-
+    
+    is_bigwig <- grepl("\\.(bw|bigwig)$", bedgraph, ignore.case = TRUE)
+    if(is_bigwig) {
+      logger("[validation seqnames] Reading chromosome names from bigwig:", bedgraph)
+      bw_info <- rtracklayer::seqinfo(rtracklayer::BigWigFile(bedgraph))
+      bg_first_col <- names(bw_info)
+      bg_counts <- structure(rep(1L, length(bg_first_col)), names = bg_first_col)
+      # lowest value per chromosome, taken from the summary stored in the bigWig
+      bw_min <- min(sapply(rtracklayer::summary(rtracklayer::BigWigFile(bedgraph), size = 1, type = "min"),
+                           function(g) g$score), na.rm = TRUE)
+      if (bw_min < 0) {
+        stop("[bin_genome] ", basename(bedgraph), " contains negative values (lowest: ", bw_min,
+             ") but coverage must not be negative. If - indicates the minus strand, convert the file with bw_to_bedgraph() and then abs_bedgraph().")
+      }
+    } else {
+      logger("[validation seqnames] Reading the first column of ", bedgraph)
+      bg <- data.table::fread(bedgraph, select = c(1, 4), colClasses = list(character = 1),
+                              showProgress = FALSE)
+      # checking for negative values and throw error
+      n_neg <- sum(bg[[2]] < 0, na.rm = TRUE) # counting negative entries
+      if(n_neg > 0) {
+        stop("[bin_genome] ", basename(bedgraph), " contains ", n_neg, 
+             " negative values but coverage must not be negative. If - indicates the minus strand, please split the file into plus and minus strand and convert with abs_bedgraph() first. ")
+      } 
+      bg_col1 <- bg[[1]]
+      bg_first_col <- unique(bg_col1)
+      bg_counts    <- table(bg_col1)
+    }
+    
     missing <- setdiff(bg_first_col, anno_first_col)
     is_valid <- length(missing) == 0
 
@@ -379,16 +411,18 @@ validate_seqnames <- function(annotation, bedgraph_files, logger) {
 
   logger("[validation seqnames] Row counts per chromosome:\n",
          seqname_count_overview(results_to_cache, anno_first_col))
-  saveRDS(list(version = 2L, anno_seqnames = anno_first_col, results = results_to_cache),
+  saveRDS(list(version = 3L, anno_seqnames = anno_first_col, results = results_to_cache),
           file = cache_file)
 }
 
 #' Clear the seqname validation cache
 #'
-#' Deletes all cached seqname validation results written at \code{bin_genome()}
-#' step.
-#' Use this when annotation or BEDgraph files have been changed.
-#'
+#' Deletes all cached results of seqname (chomosome) checks generated by \code{bin_genome()}.
+#' The cache is keyed by file paths and modification times, so changed files are checked
+#' again automatically. Clearing is only needed if a file changed but kept its old
+#' modification time (e.g. copied with `cp -p` or `rsync -a`), or to empty the cache folder
+#' `tools::R_user_dir("metageneR", "cache")`.
+#' 
 #' @returns Invisibly returns the number of cache files deleted.
 #' @export
 clear_validation_cache <- function() {

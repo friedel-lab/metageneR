@@ -6,7 +6,7 @@
 \usage{
 plot_metagene_clusters(
   plot_dir,
-  file_name,
+  file_tag,
   id_sets,
   metagene_data = NULL,
   run_dir = NULL,
@@ -22,7 +22,8 @@ plot_metagene_clusters(
   gsub_name = NULL,
   threads = 1,
   overwrite_rds_objects = FALSE,
-  cov_files_to_ignore = ".norm.coverage.csv",
+  cov_files_to_ignore = ".norm.coverage.tsv",
+  normByLibSize = TRUE,
   normByShapeSum = FALSE,
   normByShapeMax = FALSE,
   aggregateFun = mean,
@@ -33,11 +34,14 @@ plot_metagene_clusters(
 \arguments{
 \item{plot_dir}{Where to save PDF outputs of plotting}
 
-\item{file_name}{Character string, appended to \code{"metagene_clusters_"} for the PDF name.}
+\item{file_tag}{Character string to name the output. The file is named \code{"metagene_clusters_<file_tag>.pdf"}.}
 
-\item{id_sets}{Named list of character verctors conaining feature ids, possible source \code{$clusters} from \code{\link{cluster_metagene}}}
+\item{id_sets}{Named list of character vectors containing feature ids, possible source \code{$clusters} from \code{\link{cluster_metagene}}}
 
-\item{metagene_data}{Output of \code{\link{load_metagene_data}}. Alternative to \code{run_dir}.}
+\item{metagene_data}{Output of \code{\link{load_metagene_data}}. Alternative to \code{run_dir}.
+When provided, \code{condition_mapper}, \code{aggr_rep_FUN}, \code{ids_to_subset},
+\code{gsub_name}, \code{overwrite_rds_objects}, \code{cov_files_to_ignore} and
+\code{normByLibSize} are ignored; set them in \code{load_metagene_data()} instead.}
 
 \item{run_dir}{The run folder where binning took place.
 The folder should have a 'config.json' file where the parameters for bin_genome live.
@@ -45,7 +49,7 @@ Default place for coverage files is 'out/' but if it does not exist, the functio
 
 \item{condition_mapper}{A data frame with columns "grep_name", "display_name", "color" (optional) and "linetype" (optional)
 Used to match conditions with line colors, line types, and names to display in the legend.
-If \code{NULL} (default), conditions are auto-detected either from an existing RDS or coverage (.sum.csv) files of the run folder,
+If \code{NULL} (default), conditions are auto-detected either from an existing RDS or coverage (.sum.tsv) files of the run folder,
 and default colors are assigned automatically.
 This can also be used to specify a subset of conditions to plot. See details.}
 
@@ -68,11 +72,9 @@ Ignored if \code{fixedLabelsStart} and \code{fixedLabelsEnd} are provided, respe
 
 \item{gsub_name}{A character string to remove from the filename after parsing. Use for cleaner names in the plot.}
 
-\item{threads}{Number of threads to use in pairwise plotting.
-Usage makes sense if multiple pairs are plotted, e.g. nrow(condition_mapper) > 1,
-and cores are available, e.g. if detectCores() >= threads or
-upstream threading has not used them up. Since this utilizes mclapply from
-package parallel, this option should be used careful with nested parallelization.}
+\item{threads}{Number of threads to use for data loading from \code{run_dir} and for pairwise plotting.
+Beware of memory as each thread may hold its own copy of the data!
+Not supported in RStudio, run sequentially there.}
 
 \item{overwrite_rds_objects}{Logical. Should the cached RDS object be overwritten?
 If \code{FALSE}, the RDS objects are read, if they exist, to collect the binMatrix objects
@@ -80,20 +82,23 @@ or are created, if they do not.
 Default is \code{FALSE}.}
 
 \item{cov_files_to_ignore}{A regex string passed to \code{grep(..., invert = TRUE)} to exclude matching coverage files from being read.
-Default is \code{".norm.coverage.csv"} to skip normalized coverage files when raw and normalized files coexist in the coverage folder.
-Set to \code{NULL} to disable filtering.
-When provided, \code{condition_mapper}, \code{aggr_rep_FUN}, \code{ids_to_subset},
-\code{gsub_name}, \code{threads}, \code{overwrite_rds_objects}, and
-\code{cov_files_to_ignore} are ignored.}
+Default is \code{".norm.coverage.tsv"} to skip normalized coverage files when raw and normalized files coexist in the coverage folder.
+Set to \code{NULL} to disable filtering.}
+
+\item{normByLibSize}{Logical. Normalize each replicate by its library size when loading from \code{run_dir}, see \code{\link{load_metagene_data}}.
+Set to FALSE for bedgraphs that are already scaled (e.g. by spike-in factors). Is ignored when using \code{metagene_data}.
+Default \code{TRUE}.}
 
 \item{normByShapeSum}{Logical. Normalize by shape sum (intensity). Default \code{FALSE}.}
 
 \item{normByShapeMax}{Logical. Normalize by shape max. Default \code{FALSE}.}
 
-\item{aggregateFun}{Function to aggregate across features per bin. Default \code{mean}.
-The y-axis label is derived automatically for \code{mean} and \code{median}, for any other function a generic label is used. PAss \code{ylab} to set a custom label.}
+\item{aggregateFun}{Function to aggregate each bin across features. Default \code{mean}.
+Pass \code{mean}, \code{median} or your own function, e.g. \code{function(x) mean(x, trim = 0.1)}. The name in quotes works, too.
+The y-axis label is derived automatically for \code{mean} and \code{median}, for any other function a generic label is used. Pass \code{ylab} to set a custom label.
+See \code{\link{plot_metagene_from_json}} for which methods can be restored in the JSON.}
 
-\item{pvThresholdsVec}{Numeric vetor of p-value thresholds for colors of the wilcoxon strip (for 2 conditions only)}
+\item{pvThresholdsVec}{Numeric vector of p-value thresholds for colors of the wilcoxon strip (for 2 conditions only)}
 
 \item{...}{Further plotting arguments, see \code{args_for_metagene_plot()}. \code{width} and \code{height} set the PDF size (default 14 x 4 per panel, pass
 \code{height} for many sets). Panel titles are the names of \code{id_sets}; \code{title} is not supported. The legend is drawn in the
@@ -103,5 +108,5 @@ to change that.}
 \description{
 generates a pdf with one metagene panel per id set. Metagene panels contain all given conditions and have the same y axis.
 Panel titles are the names of \code{id_sets} and the nr of features in each cluster.
-Other behaviour is like \code{\link{plot_metagene_experiment}}, refer to this documentation for more information.
+Other behavior is like \code{\link{plot_metagene_experiment}}, refer to this documentation for more information.
 }
